@@ -189,3 +189,28 @@ def test_guarded_plus_function_level_import_is_not_import_time(tmp_path: Path):
     assert data[0]["import_time"] is False
     edge = next(e for e in data[0]["edges"] if e["source"] == "pkg.a")
     assert edge["deferred"] is True
+
+
+def test_two_guarded_in_function_sites_keep_deferred_true(tmp_path: Path):
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "a.py").write_text(
+        "from typing import TYPE_CHECKING\n\n"
+        "def first():\n"
+        "    if TYPE_CHECKING:\n"
+        "        from pkg import b\n"
+        "    return b\n\n"
+        "def second():\n"
+        "    if TYPE_CHECKING:\n"
+        "        from pkg import b\n"
+        "    return b\n"
+    )
+    (pkg / "b.py").write_text("from pkg import a\n")
+
+    data = json.loads(_run("cycles", str(pkg), "--format", "json"))
+
+    assert len(data) == 1
+    assert data[0]["import_time"] is False
+    edge = next(e for e in data[0]["edges"] if e["source"] == "pkg.a")
+    assert edge["deferred"] is True

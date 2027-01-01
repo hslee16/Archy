@@ -469,7 +469,7 @@ def _add_or_extend_edge(
         ref_eager = not (ref.type_checking or ref.deferred)
         data["type_checking_only"] = prev_tc and ref.type_checking
         # An edge runs at import time only if some site is neither guarded nor deferred (#2247).
-        data["deferred"] = (not data["type_checking_only"]) and not (prev_eager or ref_eager)
+        data["deferred"] = (prev_deferred or ref.deferred) and not (prev_eager or ref_eager)
         _add_kind(data, "import")
     else:
         graph.add_edge(

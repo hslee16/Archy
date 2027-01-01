@@ -41,7 +41,8 @@ from pydantic import BaseModel, ConfigDict
 # 19: a dot inside a file's name is read as `%`, so no import reaches it (#1940).
 # 20: an import in the body of `if __name__ == "__main__":` is a deferred one (#1941).
 # 21: a call-only edge through a deferred import is deferred too (#2276).
-GRAPH_SEMANTICS = 21
+# 22: a guarded + deferred import edge has no import-time path (#2247).
+GRAPH_SEMANTICS = 22
 
 
 class ScanReceipt(BaseModel):
