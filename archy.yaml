@@ -66,6 +66,7 @@ layers:
       - "archy.graph_assemble"
       - "archy.graph_discovery"
       - "archy.graph_hints"
+      - "archy.graph_scan_memo"
       - "archy.graph_bindings"
       - "archy.graph_models"
       - "archy.graph_namespace"

@@ -44,6 +44,7 @@ from archy.graph_models import (
     ScanTooLargeError,
 )
 from archy.graph_ref_scan import current_ref
+from archy.graph_scan_memo import listing, resolve, scan_memo
 from archy.source_files import refusal, require_enterable
 
 
@@ -398,6 +399,13 @@ def _discover(
     """
     require_enterable(root)
     validate_extra_roots(root, extra_roots)
+    with scan_memo():
+        return _discover_once(root, ignored, extra_roots)
+
+
+def _discover_once(
+    root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]
+) -> tuple[list[Module], tuple[str, ...]]:
     walk = _walk_directories(root, ignored, extra_roots)
     unreadable = walk.unreadable
     for name in walk.unprintable:
@@ -488,7 +496,7 @@ def _fold_file_links(modules: list[Module]) -> list[Module]:
     """One module per file: a symlink to a file already scanned is an alias of it (#1576)."""
     by_file: dict[Path, list[Module]] = {}
     for module in sorted(modules, key=_name_preference):
-        by_file.setdefault(module.path.resolve(), []).append(module)
+        by_file.setdefault(resolve(module.path), []).append(module)
     return [module for group in by_file.values() for module in _fold_group(group)]
 
 
@@ -548,7 +556,7 @@ def _is_link(path: Path) -> bool:
 
 def _in_tree(path: Path) -> Path:
     """`path` with its directory resolved and its own name kept, even for a symlink."""
-    return path.parent.resolve() / path.name
+    return resolve(path.parent) / path.name
 
 
 def _raise_on_qualname_collision(modules: list[Module], root: Path) -> None:
@@ -606,7 +614,7 @@ def _stub_leaves(
         # still need an __init__.py, so this edge case is rare but misleading.
         if stem == "__init__":
             continue
-        chosen.setdefault((path.parent.resolve(), stem), path)
+        chosen.setdefault((resolve(path.parent), stem), path)
     return chosen
 
 
@@ -623,7 +631,7 @@ def _extension_leaves(
             stem = _extension_module_stem(path.name)
             if stem is None:
                 continue
-            chosen[(path.parent.resolve(), stem)] = path
+            chosen[(resolve(path.parent), stem)] = path
     return chosen
 
 
@@ -697,7 +705,7 @@ def _scan_root_qualname(py_file: Path, root: Path) -> str | None:
     because such a name could never be imported and would only add noise.
     """
     try:
-        rel = _in_tree(py_file).relative_to(root.resolve())
+        rel = _in_tree(py_file).relative_to(resolve(root))
     except ValueError:
         return None
     parts = rel.with_suffix("").parts
@@ -737,7 +745,7 @@ def _is_extension_or_stub_leaf(path: Path) -> bool:
 
 def _package_dirs(root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]) -> set[Path]:
     return {
-        path.parent.resolve()
+        resolve(path.parent)
         for path in _pruned_rglob(root, "__init__.py", ignored, extra_roots)
         if not is_ignored_path(path, ignored, root, extra_roots=extra_roots)
     }
@@ -763,7 +771,7 @@ def _find_package_roots(
     # which is exactly the nesting we want.
     package_dirs.update(_declared_roots(root, extra_roots))
 
-    roots = [pkg for pkg in package_dirs if pkg.parent.resolve() not in package_dirs]
+    roots = [pkg for pkg in package_dirs if resolve(pkg.parent) not in package_dirs]
     roots.sort()
     return roots
 
@@ -785,24 +793,34 @@ def _pruned_rglob(
     Like `rglob`, this does not follow a symlinked directory, and it also yields a
     directory whose name matches `pattern` (a package called `x.py`).
     """
+    found: list[Path] = []
+    entries = listing(
+        (root, ignored, extra_roots), lambda: _pruned_listing(root, ignored, extra_roots)
+    )
+    for folder, names in entries:
+        found.extend(Path(folder, name) for name in names if fnmatch(name, pattern))
+    return found
+
+
+def _pruned_listing(
+    root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]
+) -> list[tuple[str, tuple[str, ...]]]:
+    """Each directory `_pruned_rglob` enters, with the names in it it can match."""
     walk = _IgnoreWalk(
         user_ignored=ignored - DEFAULT_IGNORED_DIRS, path=root, root=root, extra_roots=extra_roots
     )
     declared = _declared_roots(root, extra_roots)
-    found: list[Path] = []
+    entries: list[tuple[str, tuple[str, ...]]] = []
     for folder, subfolders, files in os.walk(root):
-        # Matched before cutting: `rglob` yields a cut directory's own name too.
-        found.extend(
-            Path(folder, name)
-            for name in (*subfolders, *files)
-            if fnmatch(name, pattern) and not is_unprintable_name(name)
-        )
+        # Taken before cutting: `rglob` yields a cut directory's own name too.
+        names = tuple(n for n in (*subfolders, *files) if not is_unprintable_name(n))
+        entries.append((folder, names))
         subfolders[:] = [
             name
             for name in subfolders
             if not is_unprintable_name(name) and not _bars_every_path(walk, folder, name, declared)
         ]
-    return found
+    return entries
 
 
 def _bars_every_path(walk: _IgnoreWalk, folder: str, name: str, declared: set[Path]) -> bool:
@@ -889,9 +907,9 @@ def is_ignored_path(
     under a directory named ``build`` / ``dist`` / ``venv`` would otherwise
     scan as empty when given an absolute path (#517).
     """
-    resolved_root = root.resolve()
+    resolved_root = resolve(root)
     try:
-        resolved_path = path.resolve()
+        resolved_path = resolve(path)
     except (OSError, RuntimeError):
         # The walk warns about an unreadable symlink before asking; any other
         # caller gets the safe answer.
