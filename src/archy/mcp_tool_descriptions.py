@@ -92,7 +92,8 @@ ARCHY_CHECK_DESCRIPTION = (
     "a raised error) so you can create one or pass `config_path` (relative to `path`), and "
     "contracts are not run in that case; a malformed archy.yaml instead "
     "raises (it cannot be checked against). Both config paths must be inside "
-    "`path` or its repository. Custom `contract_types` are refused unless the "
+    "`path` or its repository; an empty one counts as not given. Custom "
+    "`contract_types` are refused unless the "
     "server's environment sets ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1; tell the "
     "user rather than working around it."
 )
