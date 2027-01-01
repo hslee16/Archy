@@ -28,6 +28,7 @@ def render_json(dsm: DSM) -> dict[str, object]:
         "groups": [{"label": g.label, "members": list(g.members)} for g in dsm.groups],
         "cells": [{"row": c.row, "col": c.col, "weight": c.weight} for c in dsm.cells],
         "unparsed_files": list(dsm.unparsed_files),
+        "unreadable_dirs": list(dsm.unreadable_dirs),
     }
 
 

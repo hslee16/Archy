@@ -617,6 +617,7 @@ class ConventionsReport(BaseModel):
     modules_scanned: int
     modules_unparsed: int
     unparsed_modules: tuple[UnparsedModule, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
     naming: tuple[NamingHome, ...]
     surfaces: tuple[SurfaceFamily, ...]
     gates: tuple[Gate, ...]

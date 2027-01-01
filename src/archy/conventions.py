@@ -92,7 +92,7 @@ from archy.conventions_models import (
     UnparsedModule,
     camel_suffix,
 )
-from archy.graph_discovery import discover_modules, discover_with_unreadable
+from archy.graph_discovery import discover_with_unreadable
 from archy.graph_hints import suggest_files, suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, Module
 
@@ -114,7 +114,7 @@ def compute_conventions(
     surface set: at 2 a single pair counts, which is the right default for
     a small project and noisy on a large one.
     """
-    modules = discover_modules(
+    modules, unreadable = discover_with_unreadable(
         root, ignored_dirs=ignored_dirs, extra_roots=extra_roots, max_modules=max_modules
     )
     # 🔴 Partition BEFORE parsing, and report what was set aside. A census run
@@ -147,6 +147,7 @@ def compute_conventions(
         modules_scanned=len(facts),
         modules_unparsed=len(skipped),
         unparsed_modules=tuple(skipped),
+        unreadable_dirs=unreadable,
         naming=_naming_families(facts, min_count=min_family),
         surfaces=_surface_families(facts, min_count=min_family),
         gates=gates,

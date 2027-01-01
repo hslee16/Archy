@@ -487,7 +487,10 @@ def test_render_json_keys_are_stable():
     g = _g(("a", "b"))
     dsm = build_dsm(g)
     payload = render_json(dsm)
-    assert " ".join(sorted(payload)) == "cells group_by groups n ordering unparsed_files weight"
+    assert (
+        " ".join(sorted(payload))
+        == "cells group_by groups n ordering unparsed_files unreadable_dirs weight"
+    )
     assert payload["n"] == 2
 
 
