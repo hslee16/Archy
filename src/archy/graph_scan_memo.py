@@ -35,7 +35,11 @@ def scan_memo() -> Generator[None]:
 
 
 def resolve(path: Path) -> Path:
-    """`path.resolve()`, reading each directory's links once inside `scan_memo`."""
+    """`path.resolve()`, reading each directory's links once inside `scan_memo`.
+
+    For paths a walk produced. A link target the kernel cannot walk through
+    (`file/..`) can resolve differently from `Path.resolve`.
+    """
     memo = _MEMO.get()
     if memo is None:
         return path.resolve()
