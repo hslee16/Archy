@@ -17,6 +17,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy import source_files
+from archy.argument_bounds import MIN_FAMILY, TOP_N
 from archy.cli_app import Refusal, _require, format_option, main, path_argument
 from archy.cli_check import (
     _no_contracts_reason,
@@ -154,8 +155,8 @@ def conventions(
     error; `--emit-headers --check` exits 1 on stale headers and 2 when it
     finds no module to check.
     """
-    _require(top_n >= 1, "top", ">= 1", top_n)
-    _require(min_family >= 2, "min-family", ">= 2", min_family)
+    _require(TOP_N, "top", top_n)
+    _require(MIN_FAMILY, "min-family", min_family)
     # Before the `--module` early return, or the flags it cannot honour are
     # parsed and dropped on the floor.
     _require_headers_flags(emit_headers, write, check_headers, module)
@@ -244,7 +245,7 @@ def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt
     The same briefing is the `archy_brief` MCP tool (#427), with the same
     field names in its payload as `--format json` here.
     """
-    _require(top_n >= 1, "top", ">= 1", top_n)
+    _require(TOP_N, "top", top_n)
     briefing = _collect_briefing(path, with_contracts=with_contracts, include_tests=include_tests)
     if fmt == "json":
         click.echo(json.dumps(_brief_payload(briefing, top_n=top_n), indent=2, sort_keys=True))

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from archy.argument_bounds import MEMBERS, MIN_NODES, MIN_RISK, TOP_N
 from archy.duplicates import (
     DEFAULT_MIN_SIZE,
     DuplicateGroup,
@@ -164,12 +165,9 @@ def _validate_duplicates_args(
     response_format: str, min_nodes: int, top_n: int, members: int
 ) -> None:
     _validate_response_format(response_format)
-    if min_nodes < 1:
-        raise ValueError(f"min_nodes must be >= 1; got {min_nodes}")
-    if top_n < 1:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
-    if members < 2:
-        raise ValueError(f"members must be >= 2; got {members}")
+    MIN_NODES.require("min_nodes", min_nodes)
+    TOP_N.require("top_n", top_n)
+    MEMBERS.require("members", members)
 
 
 def _duplicates_note(
@@ -193,18 +191,15 @@ def _duplicates_note(
 
 def _validate_refactor_bounds(lens: str, top_n: int, min_risk: float) -> None:
     _validate_refactor_lens(lens)
-    if top_n <= 0:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
-    if not 0.0 <= min_risk <= 1.0:
-        raise ValueError(f"min_risk must be in [0, 1]; got {min_risk}")
+    TOP_N.require("top_n", top_n)
+    MIN_RISK.require("min_risk", min_risk)
 
 
 def run_function_hotspots(
     path: Path, function_file: str, *, top_n: int, since: str | None, min_risk: float
 ) -> WhatToRefactorPayload:
     """The per-function ranking of one file (#902), in the what-to-refactor-next payload."""
-    if top_n <= 0:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    TOP_N.require("top_n", top_n)
     if since is not None:
         raise ValueError(function_hotspots_since_refusal("since"))
     rows = compute_function_hotspots(path, function_file)

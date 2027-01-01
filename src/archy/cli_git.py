@@ -16,6 +16,15 @@ import click
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
+from archy.argument_bounds import (
+    LENSES,
+    MEMBERS,
+    MIN_CONFIDENCE,
+    MIN_NODES,
+    MIN_RISK,
+    MIN_SUPPORT,
+    TOP_N,
+)
 from archy.cli_app import (
     Refusal,
     _load_graph,
@@ -210,7 +219,7 @@ def hotspots(path: Path, opts: _HotspotsOptions) -> None:
     # Validate before any graph/git work so a bad --top fails fast and
     # consistently (a non-positive value otherwise silently truncated the
     # list: --top 0 showed nothing, --top -1 dropped the lowest-score row).
-    _require(opts.top_n >= 1, "top", ">= 1", opts.top_n)
+    _require(TOP_N, "top", opts.top_n)
     if opts.functions_file is not None:
         _refuse_since_with_functions(opts.since)
         _hotspots_in_file(path, opts.functions_file, opts.top_n, opts.fmt)
@@ -329,14 +338,9 @@ def coupling(path: Path, opts: _CouplingOptions) -> None:
     (never changes `archy score`); a pair means "check the other when you touch
     one," not "these must be merged." Needs git history.
     """
-    _require(opts.top_n >= 1, "top", ">= 1", opts.top_n)
-    _require(opts.min_support >= 1, "min-support", ">= 1", opts.min_support)
-    _require(
-        0.0 < opts.min_confidence <= 1.0,
-        "min-confidence",
-        "in (0, 1]",
-        opts.min_confidence,
-    )
+    _require(TOP_N, "top", opts.top_n)
+    _require(MIN_SUPPORT, "min-support", opts.min_support)
+    _require(MIN_CONFIDENCE, "min-confidence", opts.min_confidence)
     _preflight_history(path, opts.since, _coupling_history_refusal)
     g = _load_graph(path, internal_only=True)
     cochange = _cochange_or_exit(path, g, opts)
@@ -456,9 +460,9 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
     the reader's judgment. Trivial functions below `--min-nodes` are skipped.
     """
     # Validate before any parse work so bad flags fail fast and consistently.
-    _require(opts.min_nodes >= 1, "min-nodes", ">= 1", opts.min_nodes)
-    _require(opts.top_n >= 1, "top", ">= 1", opts.top_n)
-    _require(opts.min_members >= 2, "members", ">= 2", opts.min_members)
+    _require(MIN_NODES, "min-nodes", opts.min_nodes)
+    _require(TOP_N, "top", opts.top_n)
+    _require(MEMBERS, "members", opts.min_members)
     modules, parse_results = _parse_or_exit(path)
     rows = classify_variants(
         compute_duplicates(
@@ -514,7 +518,7 @@ def _parse_or_exit(path: Path):
 @path_argument()
 @click.option(
     "--lens",
-    type=click.Choice(["fused", "behavioral", "structural"]),
+    type=click.Choice(LENSES),
     default="fused",
     show_default=True,
     help="Rank by both signals, CC x churn hotspots, or git-free edit-risk.",
@@ -559,8 +563,8 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     the hotspot label and rationale, and a row below both labeling floors has
     no lenses; --lens behavioral leaves those rows out.
     """
-    _require(opts.top_n >= 1, "top", ">= 1", opts.top_n)
-    _require(0.0 <= opts.min_risk <= 1.0, "min-risk", "in [0, 1]", opts.min_risk)
+    _require(TOP_N, "top", opts.top_n)
+    _require(MIN_RISK, "min-risk", opts.min_risk)
     _preflight_refactor_history(path, opts)
     g = _load_graph(path, internal_only=True)
     with _since_errors():

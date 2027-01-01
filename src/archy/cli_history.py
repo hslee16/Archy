@@ -15,6 +15,7 @@ import click
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
+from archy.argument_bounds import LAST_N, MIN_SIZE, STRICT_TOLERANCE, TOP_N
 from archy.cli_app import (
     Refusal,
     _load_graph,
@@ -163,12 +164,7 @@ def score(
         return
     if fmt == "markdown":
         raise click.UsageError("--format markdown renders a comparison; pass --compare-to REF.")
-    _require(
-        0.0 <= strict_tolerance <= 1.0,
-        "strict-tolerance",
-        "in [0, 1]",
-        strict_tolerance,
-    )
+    _require(STRICT_TOLERANCE, "strict-tolerance", strict_tolerance)
 
     if record:
         # Before anything is printed, so a refusal is the whole answer.
@@ -352,7 +348,7 @@ def _record_score(
 @format_option()
 def trend(path: Path, last_n: int, fmt: str) -> None:
     """Show the archy score trend for PATH (reads .archy/history.jsonl)."""
-    _require(last_n >= 1, "last", ">= 1", last_n)
+    _require(LAST_N, "last", last_n)
 
     rows, skipped = read_with_skipped(path / ".archy" / "history.jsonl")
     if fmt == "json":
@@ -664,7 +660,7 @@ def diff(
     # consistently (a non-positive value otherwise silently truncated the
     # list: --top 0 dropped the whole section, --top -1 the last regression).
     # Every other --top flag refuses values below 1.
-    _require(top_n >= 1, "top", ">= 1", top_n)
+    _require(TOP_N, "top", top_n)
     if strict_smells and not strict:
         raise click.UsageError("--strict-smells applies to --strict; add --strict.")
     req = _DiffRequest(path=path, baseline_path=baseline_path, since=since, strict=strict)
@@ -754,7 +750,7 @@ def cycles(
     exclude_type_checking: bool | None,
 ) -> None:
     """Find import cycles in a Python project rooted at PATH."""
-    _require(min_size >= 1, "min-size", ">= 1", min_size)
+    _require(MIN_SIZE, "min-size", min_size)
 
     g = _load_graph(path, internal_only=internal_only)
     exclude = resolve_exclude_type_checking(path, exclude_type_checking)

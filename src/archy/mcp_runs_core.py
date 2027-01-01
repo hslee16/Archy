@@ -30,6 +30,14 @@ from typing import TypeVar
 
 import networkx as nx
 
+from archy.argument_bounds import (
+    GROUPINGS,
+    IMPACT_MODES,
+    LENSES,
+    RESPONSE_FORMATS,
+    WEIGHTS,
+    require_one_of,
+)
 from archy.disk_names import on_disk
 from archy.entrypoints import repo_root
 from archy.graph import build_graph, parse_project
@@ -38,7 +46,6 @@ from archy.graph_discovery import discover_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, IfPresent
 from archy.graph_ref_scan import is_scanning_ref
 from archy.layers_config import discover_config
-from archy.mcp_params import GROUPINGS, LENSES, RESPONSE_FORMATS, WEIGHTS
 from archy.mcp_payloads import ScoreComponents
 from archy.scan_config import (
     graph_kwargs,
@@ -67,30 +74,23 @@ def resolve_against(path: Path, files: list[Path]) -> list[Path]:
 
 
 def _validate_response_format(response_format: str) -> None:
-    if response_format not in RESPONSE_FORMATS:
-        raise ValueError(f"response_format must be 'summary' or 'full'; got {response_format!r}")
+    require_one_of("response_format", response_format, RESPONSE_FORMATS)
 
 
 def validate_impact_mode(mode: str) -> None:
-    if mode not in ("blast", "affected"):
-        raise ValueError(f"mode must be 'blast' or 'affected'; got {mode!r}")
+    require_one_of("mode", mode, IMPACT_MODES)
 
 
 def _validate_refactor_lens(lens: str) -> None:
-    if lens not in LENSES:
-        raise ValueError(f"lens must be 'fused', 'behavioral', or 'structural'; got {lens!r}")
+    require_one_of("lens", lens, LENSES)
 
 
 def _validate_group_by(group_by: str) -> None:
-    if group_by not in GROUPINGS:
-        raise ValueError(
-            f"group_by must be 'community', 'layer', or 'topological'; got {group_by!r}"
-        )
+    require_one_of("group_by", group_by, GROUPINGS)
 
 
 def _validate_weight(weight: str) -> None:
-    if weight not in WEIGHTS:
-        raise ValueError(f"weight must be 'imports' or 'calls'; got {weight!r}")
+    require_one_of("weight", weight, WEIGHTS)
 
 
 _ManagerKey = tuple[str, frozenset[str], frozenset[str], tuple[str, ...]]

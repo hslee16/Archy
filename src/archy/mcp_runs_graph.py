@@ -18,6 +18,14 @@ from pydantic import BaseModel, ConfigDict
 from archy.affected import Affected, find_affected
 from archy.affected_since import changed_since, trust_git_deletions
 from archy.affected_workspace import with_workspace_members
+from archy.argument_bounds import (
+    AFFECTED_DEPTH,
+    DIRECTIONS,
+    FOCUS_DEPTH,
+    MAX_NODES,
+    TOP_N,
+    require_one_of,
+)
 from archy.coupling import (
     DEFAULT_MIN_CONFIDENCE,
     DEFAULT_MIN_SUPPORT,
@@ -38,7 +46,6 @@ from archy.graph_models import UnresolvedHint
 from archy.impact import DEFAULT_MAX_CHAINS, DEFAULT_MAX_IMPACTED, Impact, find_impact
 from archy.instability import compute_instability, without_self_imports
 from archy.mcp_params import (
-    DIRECTIONS,
     AffectedDepth,
     AffectedDepthAlias,
     BaselinePathAlias,
@@ -245,16 +252,9 @@ def _require_files(files: list[Path]) -> None:
         raise ValueError("pass at least one file (got files=[])")
 
 
-def _require_at_least_one(name: str, value: int) -> None:
-    if value < 1:
-        raise ValueError(f"{name} must be >= 1; got {value}")
-
-
 def _validate_direction_depth(direction: str, depth: int) -> None:
-    if direction not in DIRECTIONS:
-        raise ValueError(f"direction must be 'in', 'out', or 'both'; got {direction!r}")
-    if depth < 0:
-        raise ValueError(f"depth must be >= 0; got {depth}")
+    require_one_of("direction", direction, DIRECTIONS)
+    FOCUS_DEPTH.require("depth", depth)
 
 
 def _ego_nodes(graph, seeds, depth: int) -> set[str]:
@@ -349,7 +349,7 @@ def _external_dep_counts(graph, internal_set: set[str]) -> dict[str, int]:
 
 
 def run_graph_summary(path: Path, *, top_n: int) -> GraphSummaryPayload:
-    _require_at_least_one("top_n", top_n)
+    TOP_N.require("top_n", top_n)
 
     graph = _load_graph(path, internal_only=False)
     internal = [n for n, d in graph.nodes(data=True) if not d.get("external")]
@@ -396,7 +396,7 @@ def run_graph_dump(
     max_nodes: int,
     include_names: bool = False,
 ) -> GraphPayload | GraphTooLargePayload:
-    _require_at_least_one("max_nodes", max_nodes)
+    MAX_NODES.require("max_nodes", max_nodes)
     graph = _load_graph(path, internal_only=internal_only)
     node_count = graph.number_of_nodes()
     if node_count > max_nodes:
@@ -479,8 +479,8 @@ def run_graph(
     """
     _validate_response_format(response_format)
     _validate_direction_depth(direction, depth)
-    _require_at_least_one("max_nodes", max_nodes)
-    _require_at_least_one("top_n", top_n)
+    MAX_NODES.require("max_nodes", max_nodes)
+    TOP_N.require("top_n", top_n)
     _refuse_unread_graph_arguments(
         response_format=response_format,
         focused=bool(focus),
@@ -528,8 +528,7 @@ def run_dsm(
     never pays for a full build only to fail on a raw pydantic error (#645).
     """
     _validate_response_format(response_format)
-    if focus_depth < 0:
-        raise ValueError(f"focus_depth must be >= 0; got {focus_depth}")
+    FOCUS_DEPTH.require("focus_depth", focus_depth)
     refuse_unused({"focus_depth": focus is None and focus_depth != 1}, needs="focus=<module>")
     _validate_group_by(group_by)
     _validate_weight(weight)
@@ -662,7 +661,7 @@ def archy_impact(
 ) -> Impact | Affected:
     root = _project_dir(path)
     validate_impact_mode(mode)
-    require_alias_bound("focus_depth", focus_depth, 1)
+    require_alias_bound("focus_depth", focus_depth, int(AFFECTED_DEPTH.low))
     unread = focus_depth is not None and mode != "affected"
     refuse_unused({"focus_depth": unread}, needs="mode='affected'")
     depth = take_alias(("depth", "focus_depth"), depth, focus_depth, None)
@@ -705,7 +704,7 @@ def archy_graph(
     include_names: IncludeNames = False,
     focus_depth: FocusDepthAlias = None,
 ) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
-    require_alias_bound("focus_depth", focus_depth, 0)
+    require_alias_bound("focus_depth", focus_depth, int(FOCUS_DEPTH.low))
     unread = focus_depth not in (None, 2) and not focus
     refuse_unused({"focus_depth": unread}, needs="focus=[...]")
     depth = take_alias(("depth", "focus_depth"), depth, focus_depth, 2)
@@ -747,7 +746,7 @@ def archy_dsm(
     if baseline is not None:
         _inside_project(root, baseline, "baseline")
     baseline_path = take_alias(("baseline_path", "baseline"), baseline_path, baseline, None)
-    require_alias_bound("depth", depth, 0)
+    require_alias_bound("depth", depth, int(FOCUS_DEPTH.low))
     refuse_unused({"depth": depth not in (None, 1) and focus is None}, needs="focus=<module>")
     focus_depth = take_alias(("focus_depth", "depth"), focus_depth, depth, 1)
     if baseline_path is not None:
