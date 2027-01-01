@@ -198,6 +198,7 @@ layers:
       - "archy.mcp_tools_common"
       - "archy.mcp_compat"
       - "archy.mcp_payloads"
+      - "archy.mcp_printable"
       - "archy.mcp_runs"
       - "archy.mcp_runs_brief"
       - "archy.mcp_runs_check"
