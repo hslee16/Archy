@@ -239,8 +239,15 @@ def _is_derived(node: Node, name: str, source: bytes) -> bool:
             continue
         if current.type == "identifier" and _node_text(current, source) == name:
             return True
-        pending += current.named_children
+        pending += _read_children(current)
     return False
+
+
+def _read_children(node: Node) -> list[Node]:
+    """The children of `node` that can read a variable: not `a.x`'s or `f(x=1)`'s `x`."""
+    label = {"attribute": "attribute", "keyword_argument": "name"}.get(node.type)
+    skipped = None if label is None else node.child_by_field_name(label)
+    return [child for child in node.named_children if child != skipped]
 
 
 def _star_names(root: Node, source: bytes) -> tuple[str, ...] | None:
