@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from archy.health import compute_health
+from archy.mcp_params import Churn, HealthFiles, HealthSince, IncludeTests, ProjectPath
 from archy.mcp_payloads import HealthPayload
 from archy.mcp_runs_core import _module_files
 from archy.mcp_tools_common import _project_dir
@@ -68,11 +69,11 @@ def run_health(
 
 
 def archy_health(
-    path: str,
-    files: list[str] | None = None,
-    include_tests: bool = False,
-    since: str | None = None,
-    churn: bool = False,
+    path: ProjectPath,
+    files: HealthFiles = None,
+    include_tests: IncludeTests = False,
+    since: HealthSince = None,
+    churn: Churn = False,
 ) -> HealthPayload:
     if files == []:
         raise ValueError("pass at least one file (got files=[]), or omit files to read them all")

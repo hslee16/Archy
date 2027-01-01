@@ -9,9 +9,10 @@ from __future__ import annotations
 from pathlib import (
     Path,
 )
+from typing import Annotated
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from archy.cycles import (
     Cycle,
@@ -40,6 +41,7 @@ from archy.diff_summary import (
 )
 from archy.gitlog import ArgumentRefusal, argument_message, require_commit
 from archy.layers_config import discover_config, load_config
+from archy.mcp_params import Baseline, DiffSince, ProjectPath, StrictDiff, StrictSmells
 from archy.mcp_payloads import (
     BriefLayer,
     DiffErrorPayload,
@@ -443,11 +445,11 @@ def run_simulate(
 
 
 def archy_diff(
-    path: str,
-    baseline: str | None = None,
-    strict: bool = False,
-    since: str | None = None,
-    strict_smells: bool = False,
+    path: ProjectPath,
+    baseline: Baseline = None,
+    strict: StrictDiff = False,
+    since: DiffSince = None,
+    strict_smells: StrictSmells = False,
 ) -> DiffReport | DiffErrorPayload:
     root = _project_dir(path)
     if baseline is not None:
@@ -458,14 +460,17 @@ def archy_diff(
     return _noted_once(apply_strict_smells(report, strict=strict))
 
 
-def archy_snapshot(path: str) -> SnapshotPayload:
+def archy_snapshot(path: ProjectPath) -> SnapshotPayload:
     return run_snapshot(_project_dir(path))
 
 
 def archy_simulate(
-    path: str,
-    add: list[EdgeSpec] | None = None,
-    remove: list[EdgeSpec] | None = None,
-    move: list[EdgeSpec] | None = None,
+    path: ProjectPath,
+    add: Annotated[list[EdgeSpec] | None, Field(description="Imports to add.")] = None,
+    remove: Annotated[list[EdgeSpec] | None, Field(description="Imports to remove.")] = None,
+    move: Annotated[
+        list[EdgeSpec] | None,
+        Field(description="Renames: `from` the module, `to` its new name."),
+    ] = None,
 ) -> SimulateReport:
     return run_simulate(_project_dir(path), add=add or [], remove=remove or [], move=move)

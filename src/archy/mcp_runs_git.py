@@ -24,6 +24,19 @@ from archy.gitlog import (
     since_window_empty,
 )
 from archy.hotspots import compute_function_hotspots
+from archy.mcp_params import (
+    CloneCoChange,
+    FunctionFile,
+    Lens,
+    Members,
+    MinNodes,
+    MinRisk,
+    NearMiss,
+    ProjectPath,
+    RefactorSince,
+    ResponseFormat,
+    TopN,
+)
 from archy.mcp_payloads import (
     DuplicateGroupSummary,
     DuplicatesPayload,
@@ -286,12 +299,12 @@ def run_what_to_refactor_next(
 
 
 def archy_what_to_refactor_next(
-    path: str,
-    lens: str = "fused",
-    top_n: int = 10,
-    since: str | None = None,
-    min_risk: float = DEFAULT_MIN_RISK,
-    function_file: str | None = None,
+    path: ProjectPath,
+    lens: Lens = "fused",
+    top_n: TopN = 10,
+    since: RefactorSince = None,
+    min_risk: MinRisk = DEFAULT_MIN_RISK,
+    function_file: FunctionFile = None,
 ) -> WhatToRefactorPayload:
     if function_file is not None:
         moved = {"lens": lens != "fused", "min_risk": min_risk != DEFAULT_MIN_RISK}
@@ -310,13 +323,13 @@ def archy_what_to_refactor_next(
 
 
 def archy_duplicates(
-    path: str,
-    response_format: str = "summary",
-    min_nodes: int = DEFAULT_MIN_SIZE,
-    top_n: int = 20,
-    members: int = 2,
-    co_change: bool = True,
-    near_miss: bool = False,
+    path: ProjectPath,
+    response_format: ResponseFormat = "summary",
+    min_nodes: MinNodes = DEFAULT_MIN_SIZE,
+    top_n: TopN = 20,
+    members: Members = 2,
+    co_change: CloneCoChange = True,
+    near_miss: NearMiss = False,
 ) -> DuplicatesPayload:
     return run_duplicates(
         _project_dir(path),

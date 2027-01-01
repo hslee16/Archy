@@ -9,7 +9,8 @@ from archy.refactor import DEFAULT_MIN_RISK
 ARCHY_SCORE_DESCRIPTION = (
     "Score the code quality and architecture health of a Python project: a composite "
     "of five axes (modularity, acyclicity, depth, equality, complexity; geometric "
-    "mean). `view='current'` (the DEFAULT) returns the five-axis score "
+    "mean). `overall` and each axis run 0 to 1, and higher is better. "
+    "`view='current'` (the DEFAULT) returns the five-axis score "
     "payload; optionally append the result to .archy/history.jsonl "
     "(record=True) and/or compare against the most recent same-scope run as "
     "a regression gate (strict=True; "

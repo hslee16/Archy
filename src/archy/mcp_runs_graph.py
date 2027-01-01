@@ -37,6 +37,31 @@ from archy.graph_hints import hint_unresolved, resolve_modules, suggest_modules
 from archy.graph_models import UnresolvedHint
 from archy.impact import DEFAULT_MAX_CHAINS, Impact, find_impact
 from archy.instability import compute_instability, without_self_imports
+from archy.mcp_params import (
+    DIRECTIONS,
+    AffectedDepth,
+    CellWeight,
+    Depth,
+    Direction,
+    DsmBaseline,
+    DsmFocus,
+    Files,
+    Focus,
+    FocusDepth,
+    GraphInternalOnly,
+    Grouping,
+    ImpactCoChange,
+    ImpactSince,
+    IncludeNames,
+    MaxChains,
+    MaxNodes,
+    Mode,
+    Package,
+    ProjectPath,
+    ResponseFormat,
+    TestFilter,
+    TopN,
+)
 from archy.mcp_payloads import (
     DSMErrorPayload,
     DSMTooLargePayload,
@@ -217,7 +242,7 @@ def _require_at_least_one(name: str, value: int) -> None:
 
 
 def _validate_direction_depth(direction: str, depth: int) -> None:
-    if direction not in ("in", "out", "both"):
+    if direction not in DIRECTIONS:
         raise ValueError(f"direction must be 'in', 'out', or 'both'; got {direction!r}")
     if depth < 0:
         raise ValueError(f"depth must be >= 0; got {depth}")
@@ -607,14 +632,14 @@ def _graph_payload_from(
 
 
 def archy_impact(
-    path: str,
-    files: list[str] | None = None,
-    mode: str = "blast",
-    max_chains: int = DEFAULT_MAX_CHAINS,
-    depth: int | None = None,
-    test_filter: str | None = None,
-    co_change: bool = False,
-    since: str | None = None,
+    path: ProjectPath,
+    files: Files = None,
+    mode: Mode = "blast",
+    max_chains: MaxChains = DEFAULT_MAX_CHAINS,
+    depth: AffectedDepth = None,
+    test_filter: TestFilter = None,
+    co_change: ImpactCoChange = False,
+    since: ImpactSince = None,
 ) -> Impact | Affected:
     root = _project_dir(path)
     validate_impact_mode(mode)
@@ -642,15 +667,15 @@ def archy_impact(
 
 
 def archy_graph(
-    path: str,
-    response_format: str = "summary",
-    focus: list[str] | None = None,
-    depth: int = 2,
-    direction: str = "both",
-    internal_only: bool = True,
-    max_nodes: int = 500,
-    top_n: int = 20,
-    include_names: bool = False,
+    path: ProjectPath,
+    response_format: ResponseFormat = "summary",
+    focus: Focus = None,
+    depth: Depth = 2,
+    direction: Direction = "both",
+    internal_only: GraphInternalOnly = True,
+    max_nodes: MaxNodes = 500,
+    top_n: TopN = 20,
+    include_names: IncludeNames = False,
 ) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
     return run_graph(
         _project_dir(path),
@@ -666,14 +691,14 @@ def archy_graph(
 
 
 def archy_dsm(
-    path: str,
-    response_format: str = "summary",
-    group_by: str = "community",
-    weight: str = "imports",
-    focus: str | None = None,
-    focus_depth: int = 1,
-    package: str | None = None,
-    baseline_path: str | None = None,
+    path: ProjectPath,
+    response_format: ResponseFormat = "summary",
+    group_by: Grouping = "community",
+    weight: CellWeight = "imports",
+    focus: DsmFocus = None,
+    focus_depth: FocusDepth = 1,
+    package: Package = None,
+    baseline_path: DsmBaseline = None,
 ) -> DSMSummary | DSM | DSMDiff | DSMTooLargePayload | DSMErrorPayload:
     root = _project_dir(path)
     if baseline_path is not None:

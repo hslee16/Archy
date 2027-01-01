@@ -38,6 +38,22 @@ from archy.layers_check import (
 )
 from archy.layers_config import discover_config, load_config
 from archy.layers_models import NO_RULES_REASON, LayerConfig, LayerCoverage, SdpViolation, Violation
+from archy.mcp_params import (
+    CompareTo,
+    ConfigPath,
+    Contracts,
+    ContractsConfig,
+    CyclesInternalOnly,
+    ExcludeTypeChecking,
+    LastN,
+    MinSize,
+    ProjectPath,
+    Record,
+    ScoreInternalOnly,
+    StrictScore,
+    Tolerance,
+    View,
+)
 from archy.mcp_payloads import (
     CheckErrorPayload,
     CheckPayload,
@@ -329,14 +345,14 @@ def _refuse_unread_tolerance(strict: bool, tolerance: float) -> None:
 
 
 def archy_score(
-    path: str,
-    view: str = "current",
-    internal_only: bool = True,
-    record: bool = False,
-    strict: bool = False,
-    strict_tolerance: float = TOLERANCE,
-    last_n: int = 10,
-    compare_to: str | None = None,
+    path: ProjectPath,
+    view: View = "current",
+    internal_only: ScoreInternalOnly = True,
+    record: Record = False,
+    strict: StrictScore = False,
+    strict_tolerance: Tolerance = TOLERANCE,
+    last_n: LastN = 10,
+    compare_to: CompareTo = None,
 ) -> ScorePayload | TrendPage:
     root = _project_dir(path)
     gating = _gating_arguments(internal_only, record, strict, strict_tolerance)
@@ -358,10 +374,10 @@ def archy_score(
 
 
 def archy_cycles(
-    path: str,
-    min_size: int = 2,
-    internal_only: bool = True,
-    exclude_type_checking: bool | None = None,
+    path: ProjectPath,
+    min_size: MinSize = 2,
+    internal_only: CyclesInternalOnly = True,
+    exclude_type_checking: ExcludeTypeChecking = None,
 ) -> CycleScan:
     return run_cycles(
         _project_dir(path),
@@ -448,10 +464,10 @@ def _with_contracts(
 
 
 def archy_check(
-    path: str,
-    config_path: str | None = None,
-    contracts: bool = False,
-    contracts_config_path: str | None = None,
+    path: ProjectPath,
+    config_path: ConfigPath = None,
+    contracts: Contracts = False,
+    contracts_config_path: ContractsConfig = None,
 ) -> CheckPayload | CheckErrorPayload:
     root = _project_dir(path)
     # An empty string was always read as no path.

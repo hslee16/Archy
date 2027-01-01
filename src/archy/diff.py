@@ -165,7 +165,7 @@ class DiffReport(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     # None when the baseline has no score (a findings-only file) or scanned nothing.
-    score_delta: ScoreDelta | None
+    score_delta: ScoreDelta | None = Field(description="Current minus baseline: above 0 is better.")
     # Rendered in the summary and comparison notes. Gates only see the numbers.
     added_imports_note: str | None = Field(default=None, exclude=True)
     # True when a scored baseline scanned no module (#1240); False for findings-only files.
