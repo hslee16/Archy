@@ -9,6 +9,7 @@ import pytest
 from archy.conventions import compute_module_view
 from archy.graph import build_graph
 from archy.graph_models import QualnameCollisionError
+from archy.simulate_move import move_graph
 
 
 def _write(root: Path, files: dict[str, str]) -> None:
@@ -91,6 +92,34 @@ def test_files_outside_the_tests_tree_mean_the_members_own_too(tmp_path: Path):
     top = {name for name in graph if name.endswith(("conftest", "test_root", "test_h"))}
     assert len(top) == 3
     assert top <= importers
+
+
+def test_a_member_inside_another_keeps_its_own_tests(tmp_path: Path):
+    files = _importing_member("alpha") | _importing_member("beta")
+    for name in ("alpha", "beta"):
+        files[f"packages/{name}/tests/shared/of_{name}.py"] = ""
+    files["packages/alpha/sub/sub/__init__.py"] = ""
+    files["packages/alpha/sub/tests/shared/inner.py"] = ""
+    files["packages/alpha/sub/tests/test_inner.py"] = "from tests.shared import inner\n"
+    _write(tmp_path, files)
+
+    graph = build_graph(tmp_path)
+
+    (test_inner,) = (name for name in graph if name.endswith("test_inner"))
+    assert any(name.endswith("inner") for name in graph.successors(test_inner))
+
+
+def test_simulate_moves_a_members_helper_cleanly(tmp_path: Path):
+    _write(tmp_path, _importing_member("alpha") | _importing_member("beta"))
+    move = ("packages.alpha.tests.helpers", "packages.alpha.tests.support")
+
+    moved, (applied,) = move_graph(build_graph(tmp_path), [move], tmp_path)
+
+    assert applied.unresolved == ()
+    assert set(moved.predecessors(move[1])) == {
+        "packages.alpha.tests.test_core",
+        "packages.alpha.tests.test_other",
+    }
 
 
 def test_a_nested_folder_is_part_of_the_members_tree(tmp_path: Path):

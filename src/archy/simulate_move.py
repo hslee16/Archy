@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.entrypoints import declared_targets
 from archy.graph import parse_project
-from archy.graph_assemble import assemble_from_inputs, assembly_inputs
+from archy.graph_assemble import _with_own_tests, assemble_from_inputs, assembly_inputs
 from archy.graph_discovery import _extension_module_stem, is_ignored_path
 from archy.graph_hints import resolve_modules, suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, SOFT_IGNORED_DIRS, Module
@@ -106,6 +106,8 @@ def move_graph(
     )
     discovered, parses = parsed if parsed is not None else parse_project(root, **kwargs)
     modules = tuple(m for m in discovered if m.qualname in parses)
+    # Read as the graph reads them, so a move rewrites the imports the graph has.
+    parses = _with_own_tests(list(modules), parses, {m.qualname for m in modules})
     inputs = assembly_inputs(
         root, list(modules), unreadable_dirs=scan_caveats(graph).unreadable_dirs
     )
