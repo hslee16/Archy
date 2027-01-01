@@ -31,6 +31,7 @@ from archy.graph_resolve import (
     _absolute_import,
     _Alias,
     _build_alias_table,
+    _in_tests_home,
     _resolve_call_target,
     _resolve_target_names,
 )
@@ -109,6 +110,8 @@ def assemble_from_inputs(
     aliases = {alias: m.qualname for m in modules for alias in m.aliases}
     qualname_set = {m.qualname for m in modules} | aliases.keys()
 
+    parse_results = _with_own_tests(modules, parse_results, qualname_set)
+
     graph: nx.DiGraph = nx.DiGraph()
     _add_module_nodes(graph, modules, parse_results)
     resolver = _Resolver(
@@ -149,6 +152,30 @@ def assemble_from_inputs(
         ),
     )
     return graph
+
+
+def _with_own_tests(
+    modules: list[Module], parse_results: dict[str, ParseResult], names: set[str]
+) -> dict[str, ParseResult]:
+    """Read `tests.x` in a renamed member as that member's own `tests.x` (#1932)."""
+    members = [m for m in modules if m.tests_homes]
+    if not members:
+        return parse_results
+    own = dict(parse_results)
+    for m in members:
+        result = parse_results[m.qualname]
+        own[m.qualname] = result.model_copy(
+            update={
+                field: tuple(_in_home(ref, m.tests_homes, names) for ref in getattr(result, field))
+                for field in ("imports", "dynamic_imports")
+            }
+        )
+    return own
+
+
+def _in_home(ref: ImportRef, homes: tuple[str, ...], names: set[str]) -> ImportRef:
+    own = _in_tests_home(ref.module, homes, names)
+    return ref if own == ref.module else ref.model_copy(update={"module": own})
 
 
 def _entrypoints(

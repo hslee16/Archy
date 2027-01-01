@@ -31,6 +31,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from archy.graph_flat_names import rename_colliding_outsiders
 from archy.graph_models import (
     _EXTENSION_SUFFIXES_BY_LENGTH,
     DEFAULT_IGNORED_DIRS,
@@ -420,6 +421,7 @@ def _discover(
     # fallback name that equals a real module is reported by
     # `_raise_on_qualname_collision` below rather than replacing it (#529, #531).
     modules.extend(_fallback_test_modules(outside, root))
+    modules = rename_colliding_outsiders(modules, root.resolve())
 
     _raise_on_qualname_collision(modules, root)
     modules = _fold_file_links(modules)

@@ -69,6 +69,7 @@ layers:
       - "archy.graph_models"
       - "archy.graph_namespace"
       - "archy.graph_parse"
+      - "archy.graph_flat_names"
       - "archy.graph_resolve"
       - "archy.graph_reexports"
       - "archy.canonical_order"

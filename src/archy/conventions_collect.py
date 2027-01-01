@@ -21,6 +21,7 @@ from archy.graph_models import Module
 from archy.graph_parse import unread_parse
 from archy.graph_reexports import _build_reexports
 from archy.graph_resolve import (
+    _in_tests_home,
     _initless_sibling,
     _seen_by,
     _src_layout_base,
@@ -461,11 +462,25 @@ def _collect_all(
     """
     facts: list[_ModuleFacts] = []
     skipped: list[UnparsedModule] = []
+    modules = list(modules)
+    names = {m.qualname for m in modules}
     for module in modules:
         collected, miss = _try_collect_detailed(module, root=root)
         if collected is None:
             assert miss is not None
             skipped.append(miss)
         else:
-            facts.append(collected)
+            facts.append(_read_own_tests(collected, module.tests_homes, names))
     return facts, skipped
+
+
+def _read_own_tests(facts: _ModuleFacts, homes: tuple[str, ...], names: set[str]) -> _ModuleFacts:
+    """The graph's reading of `tests.x` in a renamed member tree, so the two agree."""
+    if not homes:
+        return facts
+    facts.imported_modules = {_in_tests_home(m, homes, names) for m in facts.imported_modules}
+    facts.import_froms = [
+        (base if relative else _in_tests_home(base, homes, names), imported, relative)
+        for base, imported, relative in facts.import_froms
+    ]
+    return facts
