@@ -178,6 +178,7 @@ def parse_source(source: bytes) -> ParseResult:
         functions=functions,
         has_main_guard=_has_main_guard(tree.root_node, source),
         bindings=tuple(_module_bindings(tree.root_node, source, guards)),
+        certain_bindings=tuple(_module_bindings(tree.root_node, source, guards, skip=_CONDITIONAL)),
         star_names=_star_names(tree.root_node, source),
     )
 
@@ -198,14 +199,29 @@ def _marked_imports(
 _NOT_THIS_NAMESPACE = ("function_definition", "class_definition", "lambda", "except_clause")
 
 
-def _module_bindings(root: Node, source: bytes, guards: Guards) -> Iterator[tuple[str, int]]:
-    """`ParseResult.bindings`: what the module body binds, `except` handlers apart."""
+_CONDITIONAL = (
+    "if_statement",
+    "try_statement",
+    "for_statement",
+    "while_statement",
+    "with_statement",
+    "match_statement",
+)
+
+
+def _module_bindings(
+    root: Node, source: bytes, guards: Guards, *, skip: tuple[str, ...] = ()
+) -> Iterator[tuple[str, int]]:
+    """`ParseResult.bindings`: what the module body binds, `except` handlers apart.
+
+    Nothing inside a statement of a `skip` type is read.
+    """
     pending = [root]
     while pending:
         node = pending.pop()
         for name in _bound_here(node, source):
             yield name, node.start_point[0] + 1
-        if node.type not in _NOT_THIS_NAMESPACE:
+        if node.type not in _NOT_THIS_NAMESPACE + skip:
             pending += reversed([child for child in node.named_children if not guards.cover(child)])
 
 

@@ -67,7 +67,8 @@ from archy.state_paths import guard_cache_file
 # make an edge only a type checker follows a runtime one.
 # v13: an import's module and names are stored in NFKC (#1840).
 # v14: `shape_hash` / `size` leave layout and literal kind out (#1916).
-SCHEMA_VERSION = 14
+# v15: `ParseResult.certain_bindings` (#1935): a v14 row would validate with none.
+SCHEMA_VERSION = 15
 
 # A vacuum rewrites the live rows, so save it for a large cache whose pages are
 # mostly free. Below this floor the freelist is cheaper to reuse on later edits.
