@@ -102,8 +102,10 @@ archy:owns        create_server
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from functools import wraps
+import asyncio
+from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial, wraps
 
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -272,6 +274,28 @@ def _with_expected_refusal_as_tool_error(fn):
     return wrapped
 
 
+# One thread, so tools still run one at a time. They are not safe side by side:
+# `contracts` changes the process's working directory, which a relative path in
+# another call is read against.
+_TOOL_THREAD = ThreadPoolExecutor(max_workers=1, thread_name_prefix="archy-tool")
+
+
+def _off_the_event_loop(fn: Callable[..., object]) -> Callable[..., Awaitable[object]]:
+    """Run a tool on `_TOOL_THREAD`, so the server keeps reading while it works (#1955).
+
+    mcp 1.x calls a sync tool on its event loop: nothing else, a ping or a
+    cancellation included, was read until it returned. A cancelled call that has
+    not started is dropped; a running one still finishes, and sends nothing.
+    """
+
+    @wraps(fn)
+    async def awaited(*args: object, **kwargs: object) -> object:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(_TOOL_THREAD, partial(fn, *args, **kwargs))
+
+    return awaited
+
+
 class _Tool(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -400,7 +424,7 @@ def _register_tools(server: Server) -> None:
             annotations=row.annotations,
             description=row.description,
         )
-        register(_with_expected_refusal_as_tool_error(row.function))
+        register(_off_the_event_loop(_with_expected_refusal_as_tool_error(row.function)))
 
     # removed v0.41 (#267): archy_status demoted off the agent surface. Index
     # freshness is diagnostic plumbing, not a mid-task decision (every tool
