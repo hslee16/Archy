@@ -647,9 +647,7 @@ def _ungoverned_violations(baseline: Snapshot, graph, config: LayerConfig) -> tu
     return tuple(
         v
         for v in baseline.violations
-        if v.source in internal
-        and v.target in internal
-        and (_rule_dropped(v, forbidden, config) or _newly_left_out(v, graph, config))
+        if v.source in internal and v.target in internal and _rule_dropped(v, forbidden, config)
     )
 
 
@@ -659,14 +657,6 @@ def _rule_dropped(v: Violation, forbidden: set[tuple[str, str]], config: LayerCo
         or match_layer(v.source, config.layers) != v.rule.from_layer
         or match_layer(v.target, config.layers) != v.rule.to_layer
     )
-
-
-def _newly_left_out(v: Violation, graph, config: LayerConfig) -> bool:
-    """Type-only in the baseline and still so, under a config that now leaves those out."""
-    if not (config.forbid_exclude_type_checking_imports and v.type_checking_only):
-        return False
-    data = graph.get_edge_data(v.source, v.target) or {}
-    return bool(data.get("type_checking_only", False))
 
 
 # --- internals ----------------------------------------------------------------
@@ -820,7 +810,10 @@ def _required_rows_without_detail(rows: object) -> list[dict[str, object]]:
 
 
 def _rules_to_dict(rules: RulesFingerprint) -> dict[str, object]:
+    # Written only when on, so an unchanged config keeps writing the same bytes.
+    left_out = {"type_only_left_out": True} if rules.type_only_left_out else {}
     return {
+        **left_out,
         "exclude": list(rules.exclude),
         "forbid": [[src, dst] for src, dst in rules.forbid],
         "layers": [[name, list(patterns)] for name, patterns in rules.layers],
@@ -833,13 +826,14 @@ def _rules_to_dict(rules: RulesFingerprint) -> dict[str, object]:
 
 
 def _rules_from_dict(raw: dict[str, object]) -> RulesFingerprint:
-    return RulesFingerprint.canonical(
+    rules = RulesFingerprint.canonical(
         forbid=_forbid_from_raw(raw.get("forbid", [])),
         layers=_layers_from_raw(raw.get("layers", [])),
         required=_required_from_raw(raw.get("required", [])),
         exclude=_string_tuple(raw.get("exclude", []), "exclude"),
         roots=_string_tuple(raw.get("roots", []), "roots"),
     )
+    return rules.model_copy(update={"type_only_left_out": bool(raw.get("type_only_left_out"))})
 
 
 def _forbid_from_raw(raw: object) -> list[tuple[str, str]]:

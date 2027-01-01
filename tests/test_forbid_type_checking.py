@@ -96,6 +96,44 @@ def test_the_key_must_be_a_boolean(tmp_path: Path):
 
 
 @pytest.mark.import_linter
+@pytest.mark.parametrize(
+    ("source", "excluded"),
+    [
+        # Spellings archy reads as type-only and import-linter alone does not.
+        ("from typing import TYPE_CHECKING as TC\nif TC:\n    import infra.db\n", True),
+        (
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING and True:\n    import infra.db\n",
+            True,
+        ),
+        # And one that runs, which import-linter alone would drop.
+        ("import conf\nif conf.TYPE_CHECKING:\n    import infra.db\n", False),
+    ],
+)
+def test_contracts_and_check_agree_on_what_is_type_only(
+    tmp_path: Path, source: str, excluded: bool
+):
+    project = _project(tmp_path, key=True)
+    (project / "conf.py").write_text("TYPE_CHECKING = True\n")
+    (project / "domain" / "typed.py").write_text(source)
+    expected = 0 if excluded else 1
+    assert _check(project)[0] == expected
+    result = CliRunner().invoke(main, ["contracts", str(project)])
+    assert result.exit_code == expected, result.output
+
+
+def test_the_diff_summary_labels_a_type_only_violation(tmp_path: Path):
+    project = _project(tmp_path, key=False)
+    (project / "domain" / "typed.py").write_text("")
+    runner = CliRunner()
+    assert runner.invoke(main, ["snapshot", str(project)]).exit_code == 0
+    (project / "domain" / "typed.py").write_text(_TYPE_ONLY)
+
+    result = runner.invoke(main, ["diff", str(project), "--format", "json"])
+    described = [r["description"] for r in json.loads(result.output)["summary"]["top_regressions"]]
+    assert any(d.endswith("(TYPE_CHECKING only)") for d in described), described
+
+
+@pytest.mark.import_linter
 @pytest.mark.parametrize("key", [False, True])
 def test_derived_contracts_follow_the_key(tmp_path: Path, key: bool):
     """A transitive chain, domain -> mid -> infra, whose second hop is type-only."""
@@ -126,7 +164,25 @@ def test_turning_the_key_on_is_not_a_fix_to_the_strict_gate(tmp_path: Path):
 
     result = runner.invoke(main, ["diff", str(project), "--strict", "--baseline", baseline])
     assert result.exit_code == 1, result.output
-    assert "domain.typed" in result.output
+    assert "forbid_exclude_type_checking_imports turned on since" in result.output
+
+
+def test_the_strict_gate_catches_the_key_over_a_clean_baseline(tmp_path: Path):
+    """No recorded violation, so only the rules fingerprint can say the rules shrank."""
+    project = _project(tmp_path, key=False)
+    (project / "domain" / "typed.py").write_text("")
+    runner = CliRunner()
+    baseline = _baseline(runner, project)
+    _project(tmp_path, key=True)
+
+    result = runner.invoke(main, ["diff", str(project), "--strict", "--baseline", baseline])
+    assert result.exit_code == 1, result.output
+    assert "forbid_exclude_type_checking_imports turned on since" in result.output
+
+    # A baseline taken with the key on agrees with it.
+    again = _baseline(runner, project)
+    result = runner.invoke(main, ["diff", str(project), "--strict", "--baseline", again])
+    assert result.exit_code == 0, result.output
 
 
 def test_the_strict_gate_labels_a_new_type_only_violation(tmp_path: Path):

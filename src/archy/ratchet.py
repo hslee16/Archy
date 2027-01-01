@@ -507,17 +507,21 @@ class RulesFingerprint(BaseModel):
     required: tuple[tuple[str, str, str | None], ...] = ()
     exclude: tuple[str, ...] = ()
     roots: tuple[str, ...] = ()
+    # `forbid_exclude_type_checking_imports`: every forbid rule checks less (#1942).
+    type_only_left_out: bool = False
 
     @classmethod
     def of(cls, config: LayerConfig) -> RulesFingerprint:
         """The canonical rules of a loaded archy.yaml."""
-        return cls.canonical(
+        rules = cls.canonical(
             forbid=((rule.from_layer, rule.to_layer) for rule in config.forbid),
             layers=((layer.name, layer.patterns) for layer in config.layers),
             required=((rule.source, rule.must_reach, rule.within) for rule in config.required),
             exclude=config.excluded(),
             roots=config.roots,
         )
+        on = config.forbid_exclude_type_checking_imports
+        return rules.model_copy(update={"type_only_left_out": on})
 
     @classmethod
     def canonical(
@@ -583,6 +587,7 @@ def weakened_rules(
     """
     notes = [
         *_weakened_forbids(baseline, current, since),
+        *_type_only_left_out(baseline, current, since),
         *_weakened_layers(baseline, current, since),
         *_weakened_required(baseline, current, since),
         *_added_excludes(baseline, current, since),
@@ -600,6 +605,15 @@ def _weakened_forbids(
         for src, dst in baseline.forbid
         if (src, dst) not in current_forbid
     ]
+
+
+def _type_only_left_out(
+    baseline: RulesFingerprint, current: RulesFingerprint, since: str
+) -> list[str]:
+    turned_on = current.type_only_left_out and not baseline.type_only_left_out
+    if turned_on and current.forbid:
+        return [f"forbid_exclude_type_checking_imports turned on since {since}"]
+    return []
 
 
 def _weakened_layers(

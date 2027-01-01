@@ -5,7 +5,7 @@ grimp does not record `importlib.import_module("a.b")` or `__import__("a.b")`
 that holds on grimp's graph alone can be broken by a path the program takes.
 
 archy:owns        Hops, ScannedTree, absent_edges, literal_imports, scanned_tree,
-                  with_literal_imports
+                  type_only_imports, with_literal_imports
 """
 
 from __future__ import annotations
@@ -112,6 +112,27 @@ def absent_edges(
         if {importer, imported} <= graph.modules
         and not graph.direct_import_exists(importer=importer, imported=imported)
     ]
+
+
+def type_only_imports(graph: nx.DiGraph, roots: list[str]) -> list[str]:
+    """`importer -> imported`, as the engine names them, for the type-only imports.
+
+    archy's reading of `if TYPE_CHECKING:`, not the engine's, so a derived contract
+    leaves out exactly what `archy check` leaves out (#1942).
+    """
+    dirs = [(root, directory) for root in roots for directory in _directories_of(root)]
+    named = (
+        (_module_of(graph, source, dirs), _module_of(graph, target, dirs))
+        for source, target, type_only in graph.edges(data="type_checking_only")
+        if type_only
+    )
+    return sorted({f"{a} -> {b}" for a, b in named if a and b})
+
+
+def _module_of(graph: nx.DiGraph, node: str, dirs: list[tuple[str, Path]]) -> str:
+    """The engine's name for a graph node; a third-party one has no file and keeps its own."""
+    file = graph.nodes[node].get("path")
+    return _engine_name(str(file), dirs) if file else node
 
 
 def _directories_of(root: str) -> list[Path]:
