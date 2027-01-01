@@ -143,6 +143,27 @@ def test_required_reach_counts_indirect_paths(tmp_path: Path):
     assert [v.module for v in find_reach_violations(graph, config)] == []
 
 
+def test_required_reach_follows_a_path_through_a_cycle(tmp_path: Path):
+    """The search runs backwards from the target, so it has to cross the cycle
+    between `loop.a` and `loop.b`, and a cycle with no way out satisfies nothing."""
+    config = _cfg(
+        tmp_path,
+        "layers: {}\nforbid: []\n"
+        "required:\n  - source: 'commands.*'\n    must_reach: core.registry\n",
+    )
+    graph = _reach_graph(
+        ("commands.good", "loop.b"),
+        ("loop.a", "loop.b"),
+        ("loop.b", "loop.a"),
+        ("loop.a", "core.registry"),
+        ("commands.bad", "dead.a"),
+        ("dead.a", "dead.b"),
+        ("dead.b", "dead.a"),
+    )
+
+    assert [v.module for v in find_reach_violations(graph, config)] == ["commands.bad"]
+
+
 def test_required_reach_source_pattern_can_exclude_the_package_itself(tmp_path: Path):
     """`pkg.*` scopes the rule to submodules; `pkg.**` includes `pkg/__init__.py`.
 

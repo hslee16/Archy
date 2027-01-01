@@ -367,11 +367,9 @@ def find_reach_violations(graph: nx.DiGraph, config: LayerConfig) -> list[ReachV
     layer coverage: a typo'd pattern matching nothing looks exactly like a
     codebase that satisfies the rule everywhere.
 
-    Cost is one `nx.descendants` per matching source module, plus one more for
-    each violating one and one graph copy for each violated rule. Fine for the
-    shapes this targets (a `commands.**` package, a handful of entrypoints); a
-    rule whose `source` is a bare `**`-rooted pattern over a very large tree
-    pays for the breadth it asked for.
+    Cost per rule is linear in the graph: one search backwards from the targets
+    answers every source at once, plus a second over one graph copy when the
+    rule is violated.
     """
     if not config.required:
         return []
@@ -406,9 +404,21 @@ def _runtime_edges(graph: nx.DiGraph) -> nx.DiGraph:
     )
 
 
-def _type_checking_note(everything: nx.DiGraph, module: str, targets: set[str]) -> str:
+def _reaching(graph: nx.DiGraph, targets: set[str]) -> set[str]:
+    """`targets` and every node with a path to one of them."""
+    reaching = set(targets)
+    pending = list(targets)
+    while pending:
+        for importer in graph.predecessors(pending.pop()):
+            if importer not in reaching:
+                reaching.add(importer)
+                pending.append(importer)
+    return reaching
+
+
+def _type_checking_note(module: str, reaching_when_type_checking: set[str]) -> str:
     """Said when the rule would hold if imports that never run counted."""
-    if not (nx.descendants(everything, module) & targets):
+    if module not in reaching_when_type_checking:
         return ""
     return " It reaches it only through imports under `if TYPE_CHECKING:`, which never run."
 
@@ -426,14 +436,13 @@ def _reach_violations_for_rule(
     problem = refusal or _unfireable_reason(rule, sources, targets)
     if problem is not None:
         return [ReachViolation(rule=rule, module=None, detail=problem)]
-    failing = [
-        m for m in sources if m not in targets and not (nx.descendants(augmented, m) & targets)
-    ]
+    reaching = _reaching(augmented, targets)
+    failing = [m for m in sources if m not in reaching]
     if not failing:
         return []
     from archy.reach import with_package_init_edges
 
-    everything = with_package_init_edges(graph)
+    reaching_at_all = _reaching(with_package_init_edges(graph), targets)
     return [
         ReachViolation(
             rule=rule,
@@ -442,7 +451,7 @@ def _reach_violations_for_rule(
                 f"{module} does not transitively reach {rule.must_reach!r} "
                 "(package __init__ imports included)."
                 + (f" It is an entrypoint: {why[module]}." if module in why else "")
-                + _type_checking_note(everything, module, targets)
+                + _type_checking_note(module, reaching_at_all)
             ),
         )
         for module in failing
