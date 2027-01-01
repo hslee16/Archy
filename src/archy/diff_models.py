@@ -28,7 +28,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from archy.cycles import Cycle
+from archy.cycles import Cycle, shortened
 from archy.layers_models import ReachViolation, SdpViolation, Violation
 
 # `(project folder) -> (internal-only graph, full graph)`, the CLI's and MCP's own scan.
@@ -73,6 +73,12 @@ class CycleSetDiff(BaseModel):
     # also makes its cycle read as resolved; this says which did (#1264). Empty
     # when the baseline recorded no module list, and always for `simulate`.
     removed_modules: tuple[str, ...] = ()
+
+    def shortened(self) -> CycleSetDiff:
+        """This diff with each cycle row cut as `cycles.shortened` cuts it (#1969)."""
+        rows = ("added", "resolved", "grown", "became_import_time", "became_deferred")
+        cut = {name: tuple(map(shortened, getattr(self, name))) for name in rows}
+        return self.model_copy(update=cut)
 
 
 class ViolationSetDiff(BaseModel):

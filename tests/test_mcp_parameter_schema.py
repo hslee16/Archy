@@ -65,7 +65,7 @@ def test_the_closed_sets_and_bounds_are_advertised():
     ]
     assert schemas["archy_impact", "mode"]["enum"] == ["blast", "affected"]
     assert schemas["archy_score", "strict_tolerance"]["maximum"] == 1
-    assert len(_with("enum")) == 9
+    assert len(_with("enum")) == 10
     assert len(_with("minimum")) == 20
     assert len(_with("maximum")) == 2
 
