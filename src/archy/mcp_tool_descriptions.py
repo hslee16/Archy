@@ -34,7 +34,8 @@ ARCHY_SCORE_DESCRIPTION = (
     "Pass record=True to record a "
     "baseline at session start (replaces the removed archy_record_baseline). "
     "`view='history'` instead reads the recent score history "
-    "(.archy/history.jsonl), returning up to `last_n` rows oldest-first so "
+    "(.archy/history.jsonl) as `{rows, total}`: up to `last_n` rows oldest-first "
+    "and how many are recorded, so "
     "you can compare deltas within the same internal_only scope "
     "(null means unknown; replaces the removed archy_trend); "
     "last_n must be >= 1, and record/strict/strict_tolerance do not apply."
@@ -49,9 +50,10 @@ ARCHY_CYCLES_DESCRIPTION = (
     "those imports cannot fail while modules load. It still counts as a cycle. Each cycle's "
     "`type_checking_edges` counts edges that exist only under "
     "`if TYPE_CHECKING:` (they never run); when it is non-zero, pass "
-    "`exclude_type_checking=true` to leave them out. With it on the result "
-    "is an object, `{cycles, excluded_type_checking_edges}`, so a clean "
-    "result that is clean only because of the exclusion says so. Unset, it "
+    "`exclude_type_checking=true` to leave them out. The result is "
+    "`{cycles, modules_scanned, excluded_type_checking_edges, ...}`, so a clean "
+    "result says how much was read, and one that is clean only because of the "
+    "exclusion says so. Unset, it "
     "follows archy.yaml's `exclude_type_checking_imports`, else off."
 )
 

@@ -29,7 +29,7 @@ def test_a_recorded_row_carries_the_version_to_every_surface(tmp_path: Path) -> 
 
     stored = json.loads(history.read_text())
     cli = CliRunner().invoke(main, ["trend", str(tmp_path), "--format", "json"])
-    mcp = run_trend(tmp_path, last_n=1)[0].model_dump()
+    mcp = run_trend(tmp_path, last_n=1).rows[0].model_dump()
 
     assert stored["archy_version"] == __version__
     assert json.loads(cli.stdout)[0]["archy_version"] == __version__

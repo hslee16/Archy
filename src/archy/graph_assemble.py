@@ -8,9 +8,10 @@ archy:mirrored-by assemble_from_inputs -> archy.graph, archy.simulate_move,
                   archy.index, bench.pattern_detection, assembly_inputs -> archy.graph,
                   archy.simulate_move, archy.watcher, graph_to_dict -> archy.cli_graph,
                   archy.graph, archy.mcp_runs_graph, bench.index_replay,
-                  internal_module_count -> archy.cli_history, archy.graph,
-                  archy.mcp_runs_check, zero_modules_reason -> archy.cli_history,
-                  archy.graph, archy.mcp_runs_check, archy.score_compare
+                  internal_module_count -> archy.cli_history, archy.cycles,
+                  archy.graph, archy.mcp_runs_check,
+                  zero_modules_reason -> archy.cli_history, archy.graph,
+                  archy.mcp_runs_check, archy.score_compare
 """
 
 from __future__ import annotations

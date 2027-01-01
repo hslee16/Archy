@@ -156,8 +156,10 @@ def test_run_cycles_refuses_rather_than_return_an_empty_list(empty_project: Path
     assert message in str(tool_caught.value)
 
 
-def test_run_cycles_over_real_modules_still_returns_a_list(real_project: Path):
-    assert run_cycles(real_project, min_size=2, internal_only=True) == []
+def test_run_cycles_over_real_modules_says_what_it_scanned(real_project: Path):
+    scan = run_cycles(real_project, min_size=2, internal_only=True)
+    assert scan.cycles == ()
+    assert scan.modules_scanned > 0
 
 
 def test_score_payload_model_dump_carries_the_reason(empty_project: Path):

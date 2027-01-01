@@ -141,7 +141,7 @@ def test_trend_json_and_mcp_keep_each_scope(scoped_project: Path):
     _seed(scoped_project, MIXED_ROWS)
     result = CliRunner().invoke(main, ["trend", str(scoped_project), "--format", "json"])
     assert [row["internal_only"] for row in json.loads(result.output)] == [True, False, None]
-    rows = run_trend(scoped_project, last_n=10)
+    rows = run_trend(scoped_project, last_n=10).rows
     assert [row.model_dump()["internal_only"] for row in rows] == [True, False, None]
 
 

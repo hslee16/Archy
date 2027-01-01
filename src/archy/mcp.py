@@ -45,22 +45,16 @@ that schema) AND a `TextContent` block carrying the same JSON serialized,
 which clients may prefer for token-efficient agent UX. No per-tool opt-in
 is needed.
 
-Two wrapping rules worth knowing:
+One wrapping rule worth knowing:
 
-- A tool whose return is a bare sequence (`list[Cycle]` for `archy_cycles`,
-  `list[TrendRow]` for `archy_score(view='history')`) is wrapped under a
-  top-level `result` key, because `structuredContent` MUST be a JSON object,
-  not an array.
 - A tool whose return is a union (`DiffReport | DiffErrorPayload`,
   `GraphPayload | GraphTooLargePayload`, `DSM | DSMDiff | DSMErrorPayload`)
   is likewise wrapped under `result`, with the union expressed as the
   schema's `anyOf`; every branch (including the `*ErrorPayload` ones) is a
   conforming member, so an in-band error result still validates.
 
-One benign edge: an *empty* sequence return yields `structuredContent`
-`{"result": []}` and either no `TextContent` block (mcp before 2.4) or one
-reading `[]` (2.4.0). The structured form is unambiguous, so this is not a
-correctness gap. tests/test_mcp_*.py lock the whole contract.
+No tool returns a bare sequence (#1959): an empty one reached mcp 1.x clients
+as no content at all. tests/test_mcp_*.py lock the whole contract.
 
 ## Error model
 

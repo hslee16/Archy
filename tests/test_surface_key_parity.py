@@ -481,6 +481,8 @@ CASES: list[Case] = [
         args={"view": "history"},
         project="history",
         prepare=_record_history,
+        # MCP answers `{rows, total}` (#1959); the CLI prints the rows alone.
+        within="rows",
     ),
     Case(
         name="diff",

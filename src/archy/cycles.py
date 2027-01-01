@@ -11,6 +11,7 @@ from __future__ import annotations
 import networkx as nx
 from pydantic import BaseModel, ConfigDict, Field
 
+from archy.graph_assemble import internal_module_count
 from archy.scan_caveats import NamespaceGap, scan_caveats
 
 
@@ -66,6 +67,8 @@ class CycleScan(BaseModel):
 
     cycles: tuple[Cycle, ...]
     excluded_type_checking_edges: int = 0
+    # Internal modules looked at (#1959), so a clean result says the scan saw something.
+    modules_scanned: int = 0
     # Namespace directories the scan's imports point at but `roots:` did not name
     # (#586). A clean result next to a non-empty tuple is a graph that was never
     # joined, so it is carried on the scan rather than printed by one caller.
@@ -95,9 +98,11 @@ def scan_cycles(
     gaps = scan_caveats(graph).namespace_gaps
     unreadable = scan_caveats(graph).unreadable_dirs
     unparsed = scan_caveats(graph).unparsed_files
+    scanned = internal_module_count(graph)
     if not exclude_type_checking:
         return CycleScan(
             cycles=tuple(full),
+            modules_scanned=scanned,
             namespace_gaps=gaps,
             unreadable_dirs=unreadable,
             unparsed_files=unparsed,
@@ -109,6 +114,7 @@ def scan_cycles(
     return CycleScan(
         cycles=tuple(find_cycles(kept, min_size=min_size)),
         excluded_type_checking_edges=sum(c.type_checking_edges for c in full),
+        modules_scanned=scanned,
         namespace_gaps=gaps,
         unreadable_dirs=unreadable,
         unparsed_files=unparsed,

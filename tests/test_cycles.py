@@ -238,8 +238,7 @@ def test_extension_module_with_pyi_is_not_a_false_cycle(tmp_path: Path, pkg: Pat
     assert find_cycles(g) == []
 
     result = run_cycles(tmp_path, min_size=2, internal_only=True)
-    assert isinstance(result, list)  # exclusion is off, so the bare-list shape
-    assert [c.model_dump() for c in result] == []
+    assert result.cycles == ()
 
 
 def test_pyi_only_stub_without_extension_is_an_internal_leaf(tmp_path: Path, pkg: Path):
