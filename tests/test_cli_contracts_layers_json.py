@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ from importlinter import Contract, ContractCheck
 
 from archy.cli import main
 from archy.contracts import run_contracts
+from archy.contracts_models import ContractCheck as ArchyContractCheck
 from archy.mcp import create_server
 from tests.cli_helpers import _make_two_module_project
 from tests.mcp_helpers import call_tool
@@ -184,6 +186,22 @@ def test_acyclic_contract_nested_sets_cli_json(layers_project: tuple[Path, bool]
     payload = json.loads(result.output)
     assert payload["verified"] is kept
     metadata = payload["contracts"][0]["metadata"]
+    api_result = run_contracts(root)
+    api_metadata = api_result.model_dump()["contracts"][0]["metadata"]
+    json_metadata = json.loads(api_result.model_dump_json())["contracts"][0]["metadata"]
+    assert api_metadata["summaries"] == json_metadata["summaries"]
+    assert api_metadata["cycle_breakers_by_package"] == {
+        package: {tuple(edge) for edge in edges}
+        for package, edges in json_metadata["cycle_breakers_by_package"].items()
+    }
+    (contract,) = api_result.contracts
+    assert contract.model_dump()["metadata"] == api_metadata
+    assert contract.model_dump(include={"metadata": {"summaries"}}) == {
+        "metadata": {"summaries": api_metadata["summaries"]}
+    }
+    assert contract.model_dump(exclude={"metadata": {"summaries"}})["metadata"] == {
+        "cycle_breakers_by_package": api_metadata["cycle_breakers_by_package"]
+    }
     if kept:
         assert metadata == {"cycle_breakers_by_package": {}, "summaries": []}
     else:
@@ -195,6 +213,30 @@ def test_acyclic_contract_nested_sets_cli_json(layers_project: tuple[Path, bool]
         assert summary["dependencies"] == [
             {"downstream": breaker[0], "upstream": breaker[1], "num_imports": 1}
         ]
+
+
+def test_opaque_contract_metadata_keeps_its_python_types() -> None:
+    opaque = object()
+    metadata: dict[str, object] = {
+        "nested": {
+            "tuple": (1, 2),
+            "set": {1, 2},
+            "date": date(2026, 12, 31),
+            "bytes": b"\xff",
+            "object": opaque,
+        },
+        "visible": "yes",
+    }
+    contract = ArchyContractCheck(
+        name="custom", contract_type="CustomContract", kept=True, metadata=metadata, warnings=()
+    )
+    assert contract.model_dump()["metadata"] == metadata
+    assert contract.model_dump(include={"metadata": {"visible"}}) == {
+        "metadata": {"visible": "yes"}
+    }
+    assert contract.model_dump(mode="json", exclude={"metadata": {"nested"}})["metadata"] == {
+        "visible": "yes"
+    }
 
 
 def test_custom_contract_top_level_frozenset_is_sorted(

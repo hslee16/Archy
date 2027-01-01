@@ -6,7 +6,7 @@ and line-oriented so it is trivial to diff, grep, jq, and hand-merge.
 
 archy:owns        HistoryRow, append, commit_timestamp, git_metadata, has_mixed_scopes,
                   ordered_rows, read, read_with_skipped, record_warning,
-                  row_from_score, row_to_dict, score_gate
+                  row_from_score, row_to_dict, score_gate, seed_advice
 archy:mirrored-by HistoryRow -> archy.render, archy.trend, append -> archy.cli_history,
                   archy.mcp_runs_check, commit_timestamp -> archy.cli_history,
                   archy.mcp_runs_check, git_metadata -> archy.cli_history,
@@ -163,6 +163,13 @@ def has_mixed_scopes(rows: list[HistoryRow]) -> bool:
     return {True, False} <= {r.internal_only for r in rows}
 
 
+def seed_advice(history_path: Path, *, internal_only: bool) -> str:
+    """How a CLI caller seeds the baseline the gate found missing."""
+    project = shlex.quote(str(history_path.parent.parent))
+    flag = "--internal-only" if internal_only else "--all"
+    return f"Run `archy score {flag} --record -- {project}` to seed the baseline."
+
+
 def score_gate(
     history_path: Path,
     current: float,
@@ -183,9 +190,7 @@ def score_gate(
     previous = _baseline_row(rows, internal_only)
 
     scope = "internal-only" if internal_only else "all modules"
-    project = shlex.quote(str(history_path.parent.parent))
-    flag = "--internal-only" if internal_only else "--all"
-    advice = f"Run `archy score {flag} --record -- {project}` to seed the baseline."
+    advice = seed_advice(history_path, internal_only=internal_only)
 
     delta = current - previous.overall if previous is not None else None
     passed = _passes(delta, tolerance, seeds=record or not rows)

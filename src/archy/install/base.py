@@ -15,8 +15,9 @@ archy:owns        AgentAdapter, FileAction, Scope, apply_plan, apply_uninstall,
                   delete_file, instruction_blocks, instructions_action,
                   instructions_block, is_current_block, local_root,
                   permission_patterns, remove_instructions, render_plan,
-                  scoped_dot_dir, stamped_version, unrunnable_entry_note,
-                  upsert_instructions, windows_dirs, write_rendered
+                  scoped_dot_dir, seeded_patterns, stamped_version,
+                  unrunnable_entry_note, upsert_instructions, windows_dirs,
+                  write_rendered
 archy:mirrored-by Scope also in archy.simulate_rewrite,
                   delete_file -> archy.install.adapters.continue_,
                   archy.install.permission_record,
@@ -24,6 +25,8 @@ archy:mirrored-by Scope also in archy.simulate_rewrite,
                   archy.install.permission_record,
                   scoped_dot_dir -> archy.install.adapters.continue_,
                   archy.install.adapters.cursor,
+                  seeded_patterns -> archy.install.merge,
+                  archy.install.permission_record,
                   windows_dirs -> archy.install.adapters.claude,
                   archy.install.adapters.codex, archy.install.adapters.continue_,
                   archy.install.adapters.cursor
@@ -136,9 +139,21 @@ Outputs are structured JSON meant for you to act on, not dashboards for humans.
 """
 
 
+# Tools the client should go on asking about: a re-run of the snapshot overwrites
+# the baseline a later diff is judged against (#1961). A test pins this to the
+# tools the server does not annotate as read-only.
+ASKS_FIRST: frozenset[str] = frozenset({"archy_snapshot"})
+
+
 def permission_patterns() -> list[str]:
-    """Claude `permissions.allow` entries for every archy tool."""
+    """Claude `permissions.allow` names for every archy tool."""
     return [f"mcp__{SERVER_KEY}__{tool}" for tool in TOOL_NAMES]
+
+
+def seeded_patterns() -> list[str]:
+    """The ones install adds to `permissions.allow`."""
+    held = {f"mcp__{SERVER_KEY}__{tool}" for tool in ASKS_FIRST}
+    return [p for p in permission_patterns() if p not in held]
 
 
 def instructions_block() -> str:

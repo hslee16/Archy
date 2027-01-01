@@ -18,8 +18,8 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import facade_depth as fd  # ty: ignore[unresolved-import]  (added to sys.path above)
-from facade_split import PLAIN_EDGE  # ty: ignore[unresolved-import]
+import facade_depth as fd  # ty: ignore[import-not-found]  (added to sys.path above)
+from facade_split import PLAIN_EDGE  # ty: ignore[import-not-found]
 
 
 def module_source(definitions: int, lines: int) -> str:

@@ -14,10 +14,10 @@ from pathlib import Path
 # cannot shadow stdlib/installed imports, mirroring tests/test_q1b_run.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import diff_duplicates_labeler as lb  # ty: ignore[unresolved-import]  (added to sys.path above)
-import diff_duplicates_precision as ddp  # ty: ignore[unresolved-import]  (added to sys.path above)
-from _supervise import Ledger  # ty: ignore[unresolved-import]  (added to sys.path above)
-from q1b_run import RateLimited  # ty: ignore[unresolved-import]  (added to sys.path above)
+import diff_duplicates_labeler as lb  # ty: ignore[import-not-found]  (added to sys.path above)
+import diff_duplicates_precision as ddp  # ty: ignore[import-not-found]  (added to sys.path above)
+from _supervise import Ledger  # ty: ignore[import-not-found]  (added to sys.path above)
+from q1b_run import RateLimited  # ty: ignore[import-not-found]  (added to sys.path above)
 
 ONE = lb.LabelOptions(workers=1)
 

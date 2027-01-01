@@ -21,8 +21,9 @@ nothing was:
 - Both sides must import the module from the tree they were given, so a stale
   editable install cannot make the two sides the same code.
 
-Only what differs by construction is normalised: the two checkout paths become `<SRC>`
-and the corpus path becomes `<CORPUS>`. The report counts each replacement so a
+Only what differs by construction is normalised: the two tool checkout paths become
+`<SRC>`, the separate corpus checkout becomes `<CHECKOUT>`, and the corpus path becomes
+`<CORPUS>`. The report counts each replacement so a
 normaliser that rewrote a real difference away is visible.
 
 Scenarios live in a JSON list (`bench/equivalence_scenarios.json` is archy's own):
@@ -31,8 +32,9 @@ Scenarios live in a JSON list (`bench/equivalence_scenarios.json` is archy's own
 inside an argument or a keyword value is replaced by the corpus path. `setup` (a list
 of command argument lists, run by the same side first) and `append` (`{file under the
 corpus: text}`, applied after `setup`) build state such as a baseline and then an edit.
-Both sides read the corpus from the base checkout, so it must be tracked at the base
-ref and resolve inside it, and every command and call must name it with `{corpus}`.
+Both sides read the corpus from a separate checkout of the base commit, so it must
+be tracked at the base ref and resolve inside that checkout, and every command and
+call must name it with `{corpus}`.
 That checkout is reset before each side runs, so one side never reads a cache
 or baseline the other wrote. Add the scenarios that reach the branches the refactor
 touched: clean, violating, partial, empty, unparsable, a name that matches nothing.
@@ -81,6 +83,7 @@ from _common import REPO_ROOT, git_env, worktree_at
 from pydantic import BaseModel, ConfigDict, model_validator
 
 SRC_TOKEN = "<SRC>"
+CHECKOUT_TOKEN = "<CHECKOUT>"
 CORPUS_TOKEN = "<CORPUS>"
 CORPUS_ARG = "{corpus}"
 DEFAULT_SCENARIOS = Path(__file__).resolve().parent / "equivalence_scenarios.json"
@@ -310,14 +313,14 @@ def _corpus_in(checkout: Path, scenario: Scenario) -> Path:
 
 
 def _outcome(scenario: Scenario, checkout: Path, sides: tuple[Path, Path], module: str) -> Outcome:
-    """Both `sides` on the corpus as `checkout` has it, every tree named `<SRC>`.
+    """Both `sides` analyse the corpus as the separate `checkout` has it.
 
-    All the tree paths are normalised on both sides: a tool that prints a path it
-    found by walking up (a config file) names the base checkout even when it is the
-    new side that printed it.
+    Keep paths into the corpus checkout distinct from paths into either tool
+    checkout, even for config files found outside the selected corpus.
     """
     corpus = _corpus_in(checkout, scenario)
-    replacements = {p: SRC_TOKEN for tree in (checkout, *sides) for p in _path_forms(tree)}
+    replacements = {p: SRC_TOKEN for tree in sides for p in _path_forms(tree)}
+    replacements.update({p: CHECKOUT_TOKEN for p in _path_forms(checkout)})
     replacements.update({p: CORPUS_TOKEN for p in _path_forms(corpus)})
     captures = []
     for side in sides:
@@ -360,9 +363,9 @@ def _new_side(target: Target) -> Iterator[Path]:
 def compare(target: Target, scenarios: list[Scenario]) -> list[Outcome]:
     """Run every scenario on the base ref and on the new side of `target`.
 
-    The corpus is read from the base checkout for BOTH sides, so they analyse the same
-    bytes and only the tool differs (a corpus the refactor edits would otherwise
-    differ by construction). It must therefore be tracked at the base ref.
+    Both sides analyse the same corpus from a separate checkout of the base
+    commit. This keeps the input bytes fixed and lets source and corpus paths
+    retain distinct tokens, even when the corpus is "." or "src".
 
     Raises ValueError when a ref cannot be checked out or a scenario is invalid,
     EmptyComparison when no scenario ran to a non-error result on the base side, and
@@ -370,11 +373,12 @@ def compare(target: Target, scenarios: list[Scenario]) -> list[Outcome]:
     """
     _require_calls_into(target.module, scenarios)
     with (
-        worktree_at(target.root, target.base, prefix="archy-equivalence-") as old,
+        worktree_at(target.root, target.base, prefix="archy-equivalence-") as checkout,
+        worktree_at(checkout, "HEAD", prefix="archy-equivalence-base-") as old,
         _new_side(target) as tree,
     ):
         _require_own_tree(target.module, old, tree)
-        outcomes = [_outcome(s, old, (old, tree), target.module) for s in scenarios]
+        outcomes = [_outcome(s, checkout, (old, tree), target.module) for s in scenarios]
     _require_exercised(outcomes)
     return outcomes
 

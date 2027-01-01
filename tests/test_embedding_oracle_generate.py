@@ -18,8 +18,8 @@ np = pytest.importorskip("numpy")  # bench-only dependency: skip where it is abs
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import embedding_oracle_generate_run as run  # ty: ignore[unresolved-import]  (added to sys.path above)
-from embedding_oracle_generate import (  # ty: ignore[unresolved-import]
+import embedding_oracle_generate_run as run  # ty: ignore[import-not-found]  (added to sys.path above)
+from embedding_oracle_generate import (  # ty: ignore[import-not-found]
     DENOMINATORS,
     PrScores,
     Scored,
@@ -31,7 +31,7 @@ from embedding_oracle_generate import (  # ty: ignore[unresolved-import]
     score_pr,
     volume_report,
 )
-from embedding_oracle_units import PrUnits, UnitFn, split_pr  # ty: ignore[unresolved-import]
+from embedding_oracle_units import PrUnits, UnitFn, split_pr  # ty: ignore[import-not-found]
 
 from tests.emb587_helpers import sha, unit, vector_set, write_meta, write_shard, write_vectors
 
@@ -350,7 +350,7 @@ def test_score_refuses_vectors_that_fail_validation(root: Path) -> None:
 
 
 def test_one_crashing_pr_is_recorded_and_the_loop_goes_on(tmp_path: Path) -> None:
-    from _supervise import Ledger  # ty: ignore[unresolved-import]
+    from _supervise import Ledger  # ty: ignore[import-not-found]
 
     ledger = Ledger(tmp_path / "l.jsonl")
 
@@ -369,7 +369,7 @@ def test_one_crashing_pr_is_recorded_and_the_loop_goes_on(tmp_path: Path) -> Non
 def test_an_interrupt_exits_cleanly_with_a_resume_hint(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from _supervise import Ledger  # ty: ignore[unresolved-import]
+    from _supervise import Ledger  # ty: ignore[import-not-found]
 
     def work(pr: str) -> dict[str, str]:
         raise KeyboardInterrupt
@@ -413,7 +413,7 @@ def test_ledger_keys_keep_prs_apart() -> None:
 
 
 def test_two_prs_in_one_shard_are_both_scored(tmp_path: Path) -> None:
-    from _supervise import Ledger  # ty: ignore[unresolved-import]
+    from _supervise import Ledger  # ty: ignore[import-not-found]
 
     ledger = Ledger(tmp_path / "l.jsonl")
     seen: list[str] = []

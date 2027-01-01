@@ -9,12 +9,12 @@ archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   UnmatchedExcludeWarning -> archy.graph, archy.health,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
                   _relative_paths -> archy.graph, archy.graph_assemble,
-                  discover_with_unreadable -> archy.conventions, archy.graph,
-                  archy.index, archy.watcher, is_ignored_path -> archy.graph,
-                  archy.health, archy.simulate_move, archy.watcher,
-                  is_unprintable_name -> archy.contracts_sources, archy.health,
-                  unmatched_excludes -> archy.cli_check, archy.cli_history,
-                  archy.graph, archy.health, archy.mcp_runs_check,
+                  discover_modules -> archy.cli_conventions, archy.cli_install,
+                  archy.graph, archy.mcp_runs_core, bench.index_replay,
+                  is_ignored_path -> archy.graph, archy.health, archy.simulate_move,
+                  archy.watcher, is_unprintable_name -> archy.contracts_sources,
+                  archy.health, unmatched_excludes -> archy.cli_check,
+                  archy.cli_history, archy.graph, archy.health, archy.mcp_runs_check,
                   unreadable_directories -> archy.graph, archy.health
 """
 
@@ -702,7 +702,11 @@ def _qualname_under_roots(
         return None
     # leaf_parts already carries the module stem (or is empty for
     # __init__.py → package), so a bare `".".join` is enough.
-    parts = [*abs_path.parent.relative_to(pkg_root.parent).parts, *leaf_parts]
+    # `settings.local.py` is no submodule of `settings`, and a name with that dot
+    # would take `from app.settings import local` (#1940). No import can spell `%`.
+    # A leading dot stays, as readers tell a hidden file by it.
+    leaves = [leaf[:1] + leaf[1:].replace(".", "%") for leaf in leaf_parts]
+    parts = [*abs_path.parent.relative_to(pkg_root.parent).parts, *leaves]
     return ".".join(parts) if parts else pkg_root.name
 
 

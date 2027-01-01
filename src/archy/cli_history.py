@@ -24,7 +24,7 @@ from archy.cli_app import (
     main,
     path_argument,
 )
-from archy.cli_render_common import _gate_to_dict, _gate_to_text
+from archy.cli_render_common import _gate_to_dict, _gate_to_text, _unreadable_note
 from archy.cli_render_compare import _compare_to_markdown, _compare_to_text
 from archy.cli_render_depth import _depth_chain_json
 from archy.cli_render_github import diff_annotations, github_lines, inert_text
@@ -56,6 +56,7 @@ from archy.diff import (
 from archy.diff_models import depth_moved
 from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
+from archy.gitcheckout import RefScanError
 from archy.graph import _parse_project
 from archy.graph_assemble import (
     assemble_graph,
@@ -64,6 +65,7 @@ from archy.graph_assemble import (
     zero_modules_reason,
 )
 from archy.graph_discovery import unmatched_excludes
+from archy.graph_models import ScanTooLargeError
 from archy.history import append as append_history
 from archy.history import (
     commit_timestamp,
@@ -430,7 +432,7 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool, with_smells
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only, with_smells=with_smells)
     click.echo(f"# baseline written to {target}")
-    click.echo(_snapshot_to_text(snap))
+    click.echo(_snapshot_to_text(snap) + _unreadable_note(snap.unreadable_dirs))
 
 
 def _read_snapshot_or_exit(target: Path) -> Snapshot | None:
@@ -509,6 +511,12 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
         )
     try:
         return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
+    except RefScanError as exc:
+        if isinstance(exc.__cause__, ScanTooLargeError):
+            # Only blame the ref for exceeding the scan limit if the working
+            # tree can be scanned. Its own refusal goes to the group handler.
+            _load_graph_pair(path)
+        raise Refusal(str(exc)) from exc
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 
@@ -780,6 +788,7 @@ def _cycles_text(scan, min_size: int, exclude: bool, no_modules: str | None) -> 
         excluded=scan.excluded_type_checking_edges if exclude else None,
         no_modules=no_modules,
         namespace_gaps=scan.namespace_gaps,
+        modules_scanned=scan.modules_scanned,
     )
 
 
@@ -828,7 +837,7 @@ def simulate(path: Path, fmt: str, **specs: tuple[str, ...]) -> None:
     if fmt == "json":
         click.echo(result.model_dump_json(indent=2))
     else:
-        click.echo(_simulate_to_text(result))
+        click.echo(_simulate_to_text(result) + _unreadable_note(result.unreadable_dirs))
 
 
 def _simulate(path: Path, specs: dict[str, tuple[str, ...]]) -> SimulateReport:

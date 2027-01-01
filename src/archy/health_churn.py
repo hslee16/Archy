@@ -6,14 +6,30 @@ rest cannot: outside a repository, and in a repository with no commits. Both rai
 an `ArgumentRefusal` with the reason, never a report whose churn number is
 silently absent.
 
-archy:owns        commits_per_file
+archy:owns        commits_per_file, shallow_churn_notes
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from archy.gitlog import ArgumentRefusal, NoCommitsError, git_churn, no_history_phrase
+from archy.gitlog import (
+    ArgumentRefusal,
+    NoCommitsError,
+    git_churn,
+    is_shallow_history,
+    no_history_phrase,
+)
+
+SHALLOW_CHURN_NOTE = (
+    "History is shallow (git clone --depth): commit counts are truncated, so "
+    "findings_per_commit is not weighted by the real churn. Run `git fetch --unshallow`."
+)
+
+
+def shallow_churn_notes(root: Path, churn: bool) -> tuple[str, ...]:
+    """The caveat `--churn` owes a shallow clone; empty when it owes none."""
+    return (SHALLOW_CHURN_NOTE,) if churn and is_shallow_history(root) else ()
 
 
 def commits_per_file(root: Path, files: dict[str, Path]) -> dict[str, int]:

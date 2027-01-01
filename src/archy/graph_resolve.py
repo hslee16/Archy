@@ -43,6 +43,13 @@ class _FromImport(NamedTuple):
     importer: str
 
 
+class _Alias(NamedTuple):
+    """What one imported name is bound to, and whether the import binding it is deferred."""
+
+    target: str
+    deferred: bool
+
+
 def _resolve_targets(
     ref: ImportRef,
     source_module: Module,
@@ -133,15 +140,6 @@ def _known_names(entries: set[str | None]) -> tuple[str, ...] | None:
     """Sorted, or None if any entry is unknown: a partial list would read as complete."""
     named = [entry for entry in entries if entry is not None]
     return tuple(sorted(named)) if named and len(named) == len(entries) else None
-
-
-def _merge_names(
-    first: tuple[str, ...] | None, second: tuple[str, ...] | None
-) -> tuple[str, ...] | None:
-    """The names of an edge two statements make; unknown if either is."""
-    if first is None or second is None:
-        return None
-    return tuple(sorted({*first, *second}))
 
 
 def _read_as_sibling(ref: ImportRef, source: str, internal_qualnames: set[str]) -> ImportRef:
@@ -423,8 +421,9 @@ def _build_alias_table(
     source_module: Module,
     internal_qualnames: set[str],
     reexport_maps: dict[str, dict[str, str]],
-) -> dict[str, str]:
-    """Map each name a source module has in scope after its imports to its target qualname.
+) -> dict[str, _Alias]:
+    """Map each name a source module has in scope after its imports to its target qualname
+    and whether the import that binds it is deferred.
 
     Shares `_resolve_imported_name` with the import-edge path so call
     resolution and import resolution agree on where each name comes from.
@@ -433,9 +432,10 @@ def _build_alias_table(
     semantics. Function-local imports are merged into the module-level
     table - this slightly over-resolves (an inner-scope binding can leak
     to outer call sites in our static view), matching the import graph's
-    existing behavior on function-local imports.
+    existing behavior on function-local imports. A later import of the same
+    name wins, so its `deferred` flag is the one kept.
     """
-    table: dict[str, str] = {}
+    table: dict[str, _Alias] = {}
     for ref in imports:
         effective = ref
         if ref.is_relative:
@@ -449,12 +449,19 @@ def _build_alias_table(
             )
         if ref.imported_names:
             site = _FromImport(base, ref.imported_names, source_module.qualname)
-            table.update(_from_import_bindings(effective, site, internal_qualnames, reexport_maps))
+            table.update(
+                {
+                    name: _Alias(target, ref.deferred)
+                    for name, target in _from_import_bindings(
+                        effective, site, internal_qualnames, reexport_maps
+                    ).items()
+                }
+            )
             continue
         binding = _plain_import_binding(effective, base, source_module.qualname, internal_qualnames)
         binding = _written_name_binding(ref, effective, binding)
         if binding is not None:
-            table[binding[0]] = binding[1]
+            table[binding[0]] = _Alias(binding[1], ref.deferred)
     return table
 
 
@@ -617,24 +624,26 @@ def _external_target(base: str, internal_qualnames: set[str]) -> str:
 
 def _resolve_call_target(
     call: CallRef,
-    alias_table: dict[str, str],
+    alias_table: dict[str, _Alias],
     internal_qualnames: set[str],
-) -> str | None:
-    """Resolve a CallRef to the target module qualname, or None if unresolvable.
+) -> _Alias | None:
+    """Resolve a CallRef to its target module qualname, carrying the binding's deferred flag.
 
-    The leftmost identifier (`call.head`) must appear in the alias table -
-    we don't try to follow class-attribute or assignment chains. The
-    chain segments before the trailing function name are then walked
-    against `internal_qualnames` to find the longest internal prefix
+    None means unresolvable. The leftmost identifier (`call.head`) must appear
+    in the alias table - we don't try to follow class-attribute or assignment
+    chains. The chain segments before the trailing function name are then
+    walked against `internal_qualnames` to find the longest internal prefix
     (`import pkg; pkg.sub.foo()` resolves to `pkg.sub` rather than the
     import-edge target `pkg`). When no deeper internal match exists we
     fall back to the alias-table target, which is already a node in the
-    graph (it was the import target).
+    graph (it was the import target). The flag stays the one of the import
+    that binds `call.head`: a call through a deferred import is deferred too
+    (#2276).
     """
-    base = alias_table.get(call.head)
-    if base is None:
+    alias = alias_table.get(call.head)
+    if alias is None:
         return None
-    base_parts = base.split(".")
+    base_parts = alias.target.split(".")
     # The trailing chain segment is the function name being called; a module
     # itself isn't callable, so don't extend the candidate qualname through it.
     chain_for_module = list(call.chain[:-1]) if call.chain else []
@@ -642,5 +651,5 @@ def _resolve_call_target(
     for end in range(len(extended), len(base_parts), -1):
         candidate = ".".join(extended[:end])
         if candidate in internal_qualnames:
-            return candidate
-    return base
+            return _Alias(candidate, alias.deferred)
+    return alias

@@ -52,6 +52,10 @@ def _project_dir(path: str) -> Path:
     `db_path.parent.mkdir(parents=True)`, which creates a typo path and
     `.archy/index.db` and the empty tree scores 1.0 (#552).
     """
+    # `Path("")` is `.`: the server's own directory, which the caller did not name
+    # and `archy_snapshot` would write a baseline into (#1956).
+    if not path.strip():
+        raise ValueError("path is empty; pass the project's root directory")
     root = Path(path)
     if root.is_dir():
         return root

@@ -41,24 +41,36 @@ class Namespaces(NamedTuple):
     base_of: Callable[[ImportRef, Module], str | None]
     source_of: Callable[[ImportRef, Module], str | None]
 
-    def binding(self, package: str, name: str) -> Bound | None:
+    def binding(self, package: str, name: str, *, before: int | None = None) -> Bound | None:
         """What `package.name` is when `name` is also a submodule of `package`.
 
         None means the submodule itself: nothing rebinds the name after it loads,
         or nothing binds it at all, so `from package import name` imports it.
+
+        `before` stops at that line of the `__init__`, for a copy taken there
+        (`from . import mapper as mapperlib`) before the name is rebound (#1933).
         """
         result = self.parses.get(package)
         if result is None:
             return None
         replay = _Replay(self, package, name)
-        for _, ref, local in sorted(_events(result, name), key=lambda event: event[0]):
+        for _, ref, local in _events_before(result, name, before):
             if ref is None:
                 replay.bound = Bound(package, name)
             else:
                 replay.run(ref, star=local is not None)
-        replay.run_ancestors()
+        if before is None:
+            replay.run_ancestors()
         bound = replay.bound
         return None if bound == Bound(f"{package}.{name}", None) else bound
+
+
+def _events_before(
+    result: ParseResult, name: str, line: int | None
+) -> list[tuple[tuple[int, int], ImportRef | None, str | None]]:
+    """`_events` in the order they run, up to `line` when one is given."""
+    events = sorted(_events(result, name), key=lambda event: event[0])
+    return [event for event in events if line is None or event[0][0] <= line]
 
 
 def _events(

@@ -221,7 +221,16 @@ def test_score_reports_the_chain_on_all_three_surfaces(tmp_path: Path) -> None:
         "link": {"source": "pkg.b", "target": "pkg.c", "lines": [1], "names": ["g"]},
         "imports": 1,
     }
-    assert set(wire) == {"depth", "ties", "test_rooted", "test_rooted_ties", "steps", "hops"}
+    assert set(wire) == {
+        "depth",
+        "ties",
+        "test_rooted",
+        "test_rooted_ties",
+        "steps",
+        "hops",
+        "steps_omitted",
+        "hops_omitted",
+    }
 
 
 def test_score_at_depth_zero_reports_no_chain(tmp_path: Path) -> None:

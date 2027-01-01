@@ -85,6 +85,8 @@ def _hotspots_to_dict(
 def _function_hotspots_to_dict(file: str, rows: list[FunctionHotspot], *, top_n: int) -> dict:
     return {
         "function_file": file,
+        "unparsed_files": [],
+        "unreadable_dirs": [],
         "total": len(rows),
         "shown": min(top_n, len(rows)),
         "functions": [r.model_dump() for r in rows[:top_n]],
@@ -274,7 +276,13 @@ def _in_category(rows: list[DuplicateGroup], category: str) -> list[DuplicateGro
 
 
 def _duplicates_to_dict(
-    rows: list[DuplicateGroup], *, top_n: int, min_nodes: int, modules_scanned: int
+    rows: list[DuplicateGroup],
+    *,
+    top_n: int,
+    min_nodes: int,
+    modules_scanned: int,
+    unparsed: tuple[str, ...] = (),
+    unreadable: tuple[str, ...] = (),
 ) -> dict:
     dups = _in_category(rows, "duplicate")
     variants = _in_category(rows, "variant")
@@ -282,6 +290,8 @@ def _duplicates_to_dict(
     return {
         "min_nodes": min_nodes,
         "modules_scanned": modules_scanned,
+        "unparsed_files": list(unparsed),
+        "unreadable_dirs": list(unreadable),
         "total": len(dups),
         "exact_total": sum(1 for g in dups if g.exact),
         "variant_total": len(variants),
@@ -392,6 +402,8 @@ class _RefactorView(BaseModel):
     min_risk: float
     git_available: bool | None
     since: str | None = None
+    unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
     lens: str = "fused"
     missing_git: str = ""
     git_reason: str | None = None
@@ -422,6 +434,8 @@ def _refactor_to_dict(rows: list[RefactorPriority], view: _RefactorView) -> dict
         "min_risk": view.min_risk,
         "git_available": view.git_available,
         "modules_scanned": view.flags.modules_scanned,
+        "unparsed_files": list(view.unparsed_files),
+        "unreadable_dirs": list(view.unreadable_dirs),
         "total": len(rows),
         "shown": min(view.top_n, len(rows)),
         "priorities": [

@@ -61,10 +61,11 @@ from collections.abc import Iterable, Mapping
 from functools import cache
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from archy.cycles import Cycle
+from archy.cycles import SHOWN_EDGES, SHOWN_MODULES, Cycle
 from archy.layers_models import ENTRYPOINTS_SOURCE, LayerConfig, LayerCoverage, Violation
+from archy.layers_open import RECORDED_OPEN
 from archy.parse_models import format_names
 from archy.strict_scope import checked_findings, coverage_line, layers_not_checked
 
@@ -87,6 +88,8 @@ class StrictEdge(BaseModel):
     locations: tuple[str, ...] = ()
     # The names the link takes from `target`, None when unknown (#1720).
     names: tuple[str, ...] | None = None
+    # Only `if TYPE_CHECKING:` imports make the edge; set on violations (#1942).
+    type_checking_only: bool = False
 
 
 class StrictFinding(BaseModel):
@@ -101,6 +104,27 @@ class StrictFinding(BaseModel):
     # it). For a violation: the forbidden edge itself.
     edges: tuple[StrictEdge, ...]
     detail: str
+    # (modules, edges) before `shortened` cut them.
+    uncut: tuple[int, int] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def modules_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[0] - len(self.modules)
+
+    @computed_field
+    @property
+    def edges_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[1] - len(self.edges)
+
+    def shortened(self) -> StrictFinding:
+        return self.model_copy(
+            update={
+                "modules": self.modules[:SHOWN_MODULES],
+                "edges": self.edges[:SHOWN_EDGES],
+                "uncut": (len(self.modules), len(self.edges)),
+            }
+        )
 
 
 class GrownCycle(BaseModel):
@@ -112,14 +136,39 @@ class GrownCycle(BaseModel):
     new_modules: tuple[str, ...]
     # The size of the baseline cycle it is carried under.
     baseline_size: int
+    # (modules, new_modules) before `shortened` cut them.
+    uncut: tuple[int, int] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def modules_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[0] - len(self.modules)
+
+    @computed_field
+    @property
+    def new_modules_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[1] - len(self.new_modules)
+
+    def shortened(self) -> GrownCycle:
+        """For an answer only."""
+        return self.model_copy(
+            update={
+                "modules": self.modules[:SHOWN_MODULES],
+                "new_modules": self.new_modules[:SHOWN_MODULES],
+                "uncut": (len(self.modules), len(self.new_modules)),
+            }
+        )
 
     @property
     def detail(self) -> str:
+        # Counted with what `shortened` left out: `reason` is built at serialization.
+        new = len(self.new_modules) + self.new_modules_omitted
+        size = len(self.modules) + self.modules_omitted
         # The new modules first: after a rename the two sizes are the same.
         return (
-            f"a carried cycle holds {len(self.new_modules)} module(s) not in the baseline: "
-            f"{_shown_or_count(list(self.new_modules), 'modules')} "
-            f"({len(self.modules)} modules; the baseline's had {self.baseline_size})"
+            f"a carried cycle holds {new} module(s) not in the baseline: "
+            f"{_shown_or_count(list(self.new_modules), 'modules', total=new)} "
+            f"({size} modules; the baseline's had {self.baseline_size})"
         )
 
 
@@ -181,6 +230,14 @@ class StrictVerdict(BaseModel):
         scope = coverage_line(self.coverage, self.forbid_rules, self.forbid_rules_checkable)
         extra = (scope, *self._pattern_hints(scope), self.rules_hint, self.smells_unchecked)
         return "\n".join([*lines, *(line for line in extra if line)])
+
+    def shortened(self) -> StrictVerdict:
+        return self.model_copy(
+            update={
+                "findings": tuple(f.shortened() for f in self.findings),
+                "grown_cycles": tuple(g.shortened() for g in self.grown_cycles),
+            }
+        )
 
     def _pattern_hints(self, scope: str | None) -> list[str]:
         """A pattern that matches a package and none of its modules (#1876).
@@ -419,6 +476,7 @@ def _new_violations(
             target=v.target,
             locations=_locations(module_paths.get(v.source), v.lines),
             names=v.names,
+            type_checking_only=v.type_checking_only,
         )
         findings.append(
             StrictFinding(
@@ -427,7 +485,7 @@ def _new_violations(
                 edges=(edge,),
                 detail=(
                     f"new layer violation ({v.rule.from_layer} -> {v.rule.to_layer}): "
-                    f"{_edge_text(edge)}"
+                    f"{_edge_text(edge)}{v.type_only_note()}"
                     f"{_reason_text(v.rule.reason)}"
                 ),
             )
@@ -454,11 +512,13 @@ def _cycle_detail(
     return f"new import cycle ({why}): {members}. Closing edge(s): {shown}{more}"
 
 
-def _shown_or_count(names: list[str], noun: str) -> str:
-    """The names joined, or a count when there are too many to read."""
-    if len(names) <= _MAX_EDGES_SHOWN:
+def _shown_or_count(names: list[str], noun: str, total: int | None = None) -> str:
+    """The names joined, or a count when there are too many to read. `total` is
+    how many there are when `names` is only part of them."""
+    count = len(names) if total is None else total
+    if count <= _MAX_EDGES_SHOWN:
         return ", ".join(names)
-    return f"{len(names)} {noun}"
+    return f"{count} {noun}"
 
 
 def _cycle_why(seen: set[str], old_cycles: tuple[frozenset[str], ...]) -> str:
@@ -504,17 +564,25 @@ class RulesFingerprint(BaseModel):
     required: tuple[tuple[str, str, str | None], ...] = ()
     exclude: tuple[str, ...] = ()
     roots: tuple[str, ...] = ()
+    # `forbid_exclude_type_checking_imports`: every forbid rule checks less (#1942).
+    type_only_left_out: bool = False
 
     @classmethod
     def of(cls, config: LayerConfig) -> RulesFingerprint:
         """The canonical rules of a loaded archy.yaml."""
-        return cls.canonical(
+        rules = cls.canonical(
             forbid=((rule.from_layer, rule.to_layer) for rule in config.forbid),
-            layers=((layer.name, layer.patterns) for layer in config.layers),
+            # An open layer has no patterns to record; this keeps dropping it a weakening.
+            layers=(
+                (layer.name, RECORDED_OPEN if layer.external else layer.patterns)
+                for layer in config.layers
+            ),
             required=((rule.source, rule.must_reach, rule.within) for rule in config.required),
             exclude=config.excluded(),
             roots=config.roots,
         )
+        on = config.forbid_exclude_type_checking_imports
+        return rules.model_copy(update={"type_only_left_out": on})
 
     @classmethod
     def canonical(
@@ -580,6 +648,7 @@ def weakened_rules(
     """
     notes = [
         *_weakened_forbids(baseline, current, since),
+        *_type_only_left_out(baseline, current, since),
         *_weakened_layers(baseline, current, since),
         *_weakened_required(baseline, current, since),
         *_added_excludes(baseline, current, since),
@@ -597,6 +666,15 @@ def _weakened_forbids(
         for src, dst in baseline.forbid
         if (src, dst) not in current_forbid
     ]
+
+
+def _type_only_left_out(
+    baseline: RulesFingerprint, current: RulesFingerprint, since: str
+) -> list[str]:
+    turned_on = current.type_only_left_out and not baseline.type_only_left_out
+    if turned_on and current.forbid:
+        return [f"forbid_exclude_type_checking_imports turned on since {since}"]
+    return []
 
 
 def _weakened_layers(

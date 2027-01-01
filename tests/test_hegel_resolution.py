@@ -19,7 +19,7 @@ import sys
 import tempfile
 import types
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -326,7 +326,7 @@ def run_in_cpython(importer: str, statement: str) -> list[tuple[str, str | None]
 
 
 @contextmanager
-def importable(top: Path) -> Iterator[None]:
+def importable(top: Path) -> Generator[None]:
     """`top` on `sys.path` and no bytecode; the generated modules are forgotten after."""
     sys.path.insert(0, str(top))
     saved = sys.dont_write_bytecode

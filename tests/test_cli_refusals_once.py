@@ -231,3 +231,20 @@ def test_diff_since_a_ref_that_cannot_be_scanned_is_refused(
 
     assert _is_one_line_refusal(result), (result.exit_code, result.exception, result.output)
     assert "the project at 'HEAD' could not be scanned" in result.stderr
+    assert "That is the copy at the ref, not the working tree" in result.stderr
+
+
+def test_diff_since_both_scans_over_size_guard_reports_working_tree(tmp_path: Path, monkeypatch):
+    config = LAYERS + "max_modules: 1\n"
+    root = _project_with_bad_head(tmp_path, config)
+    (root / "archy.yaml").write_text(config)
+    monkeypatch.chdir(root)
+
+    result = CliRunner().invoke(main, ["diff", ".", "--since", "HEAD"])
+
+    assert _is_one_line_refusal(result), (result.exit_code, result.exception, result.output)
+    assert "(limit 1)" in result.stderr
+    score = CliRunner().invoke(main, ["score", "."])
+    assert _is_one_line_refusal(score), score.output
+    assert result.stderr == score.stderr
+    assert "not the working tree" not in result.stderr

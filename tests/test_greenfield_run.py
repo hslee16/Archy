@@ -28,7 +28,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.append(str(REPO_ROOT / "bench"))
 
-import greenfield_run  # noqa: E402  # ty: ignore[unresolved-import]  (sys.path above)
+import greenfield_run  # noqa: E402  # ty: ignore[import-not-found]  (sys.path above)
 
 FIXTURES = REPO_ROOT / "bench/fixtures/conduit_clean"
 

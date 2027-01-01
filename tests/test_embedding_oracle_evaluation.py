@@ -13,8 +13,8 @@ import pytest
 # bench/ is not a package; append it (not insert(0)), as the sibling embedding_oracle tests do.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import embedding_oracle_evaluation as ev  # ty: ignore[unresolved-import]  (path set above)
-from embedding_oracle_extract import (  # ty: ignore[unresolved-import]  (path set above)
+import embedding_oracle_evaluation as ev  # ty: ignore[import-not-found]  (path set above)
+from embedding_oracle_extract import (  # ty: ignore[import-not-found]  (path set above)
     DATA,
     SHARD_NAMES,
     draw_calibration,

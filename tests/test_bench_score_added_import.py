@@ -13,8 +13,8 @@ from archy.score import compute_score
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import score_added_import as study  # ty: ignore[unresolved-import]  (added to sys.path above)
-import score_added_import_report as report  # ty: ignore[unresolved-import]
+import score_added_import as study  # ty: ignore[import-not-found]  (added to sys.path above)
+import score_added_import_report as report  # ty: ignore[import-not-found]
 
 
 def _graph_of(*edges: tuple[str, str]) -> nx.DiGraph:

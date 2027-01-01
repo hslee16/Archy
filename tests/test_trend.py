@@ -237,4 +237,4 @@ def test_trend_rejects_non_finite_complexity_boolean_and_overflow_and_reports_al
 
     # MCP run_trend warns on skipped rows
     with pytest.warns(UserWarning, match="3 unreadable record\\(s\\) skipped"):
-        assert run_trend(tmp_path, last_n=10) == []
+        assert run_trend(tmp_path, last_n=10).rows == ()

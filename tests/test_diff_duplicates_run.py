@@ -18,9 +18,9 @@ import pytest
 # cannot shadow stdlib/installed imports, mirroring tests/test_q1b_run.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import diff_duplicates_pr as pr_mod  # ty: ignore[unresolved-import]  (added to sys.path above)
-import diff_duplicates_run as run_mod  # ty: ignore[unresolved-import]  (added to sys.path above)
-from _supervise import Ledger  # ty: ignore[unresolved-import]  (added to sys.path above)
+import diff_duplicates_pr as pr_mod  # ty: ignore[import-not-found]  (added to sys.path above)
+import diff_duplicates_run as run_mod  # ty: ignore[import-not-found]  (added to sys.path above)
+from _supervise import Ledger  # ty: ignore[import-not-found]  (added to sys.path above)
 
 
 def _pool(repos: dict[str, int]) -> list[pr_mod.PoolPR]:
@@ -150,7 +150,7 @@ def _resolved(tmp_path: Path) -> pr_mod.Resolved:
 def test_analysis_timeout_is_a_drop_not_a_clean_pr(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from _supervise import WallTimeout  # ty: ignore[unresolved-import]
+    from _supervise import WallTimeout  # ty: ignore[import-not-found]
 
     def hang(*args: object, **kwargs: object) -> object:
         raise WallTimeout("exceeded wall")

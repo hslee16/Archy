@@ -18,7 +18,7 @@ import pytest
 # shadow stdlib/installed imports, mirroring tests/test_embedding_oracle_pairs.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-from embedding_oracle_extract import (  # ty: ignore[unresolved-import]  (path set by the helpers)
+from embedding_oracle_extract import (  # ty: ignore[import-not-found]  (path set by the helpers)
     audit_shard,
     extract_pr,
     extract_tree,

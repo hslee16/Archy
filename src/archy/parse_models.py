@@ -160,6 +160,13 @@ class ParseResult(BaseModel):
     # `from x import name`: defs, classes, assignments, `import x`, and
     # `STAR_BINDING` for a star import (#1745).
     bindings: tuple[tuple[str, int], ...] = ()
+    # The `bindings` that always run: those outside every `if`, `try`, loop,
+    # `with` and `match` (#1935).
+    certain_bindings: tuple[tuple[str, int], ...] = ()
     # The names `__all__` spells out, which are all `import *` takes; None if
     # the module never writes it. A computed part is not read.
     star_names: tuple[str, ...] | None = None
+    # What a star re-export is followed through (#1936): every top-level
+    # statement records its bindings, and every write of `__all__` is literal.
+    is_plain: bool = False
+    has_literal_all: bool = False

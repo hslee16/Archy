@@ -17,7 +17,7 @@ from tests.git_helpers import git, init_git_repo
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import mutate  # ty: ignore[unresolved-import]  (added to sys.path above)
+import mutate  # ty: ignore[import-not-found]  (added to sys.path above)
 
 BASE = "def a(x):\n    return x == 1\n\n\ndef b(x):\n    return x == 2\n"
 EDITED = "def a(x):\n    return x == 1\n\n\ndef b(x):\n    return x == 3\n"

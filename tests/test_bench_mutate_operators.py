@@ -9,7 +9,7 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import _mutants  # ty: ignore[unresolved-import]  (added to sys.path above)
+import _mutants  # ty: ignore[import-not-found]  (added to sys.path above)
 
 M = Path("m.py")
 

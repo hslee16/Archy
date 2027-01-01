@@ -20,7 +20,7 @@ import pytest
 # names cannot shadow stdlib/installed imports, mirroring tests/test_agent_footprint.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-from _supervise import (  # ty: ignore[unresolved-import]  (added to sys.path above)
+from _supervise import (  # ty: ignore[import-not-found]  (added to sys.path above)
     Ledger,
     StallTimeout,
     WallTimeout,

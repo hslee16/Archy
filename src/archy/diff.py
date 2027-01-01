@@ -74,6 +74,7 @@ from archy.layers_models import (
     SdpViolation,
     Violation,
 )
+from archy.layers_open import newly_allowed
 from archy.ratchet import (
     RulesFingerprint,
     StrictFinding,
@@ -136,6 +137,7 @@ class Snapshot(BaseModel):
     # Files of the scanned tree that did not parse cleanly (#1329). Never written:
     # it is known for a `--since` baseline, which is scanned, and not for a file.
     unparsed_files: tuple[str, ...] = Field(default=(), exclude=True)
+    unreadable_dirs: tuple[str, ...] = Field(default=(), exclude=True)
 
 
 class CapturedSnapshot(Snapshot):
@@ -164,7 +166,7 @@ class DiffReport(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     # None when the baseline has no score (a findings-only file) or scanned nothing.
-    score_delta: ScoreDelta | None
+    score_delta: ScoreDelta | None = Field(description="Current minus baseline: above 0 is better.")
     # Rendered in the summary and comparison notes. Gates only see the numbers.
     added_imports_note: str | None = Field(default=None, exclude=True)
     # True when a scored baseline scanned no module (#1240); False for findings-only files.
@@ -275,6 +277,7 @@ def take_snapshot(
         rules=rules,
         receipt=current_receipt(),
         unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
     )
 
 
@@ -628,12 +631,33 @@ def strict_verdict(
     # A ref whose rules are unknown (`baseline_at_ref`) has no file to regenerate.
     if target is None and baseline.rules is None:
         return verdict
-    return apply_rules_fingerprint(
+    verdict = apply_rules_fingerprint(
         verdict,
         baseline.rules,
         None if config is None else RulesFingerprint.of(config),
         regenerate=regenerate,
     )
+    return _with_newly_allowed(verdict, baseline.rules, config, graph)
+
+
+def _with_newly_allowed(
+    verdict: StrictVerdict,
+    recorded: RulesFingerprint | None,
+    config: LayerConfig | None,
+    graph,
+) -> StrictVerdict:
+    """The weakening only the scanned tree shows: a package let past an open layer."""
+    if recorded is None or config is None:
+        return verdict
+    extra = tuple(
+        StrictFinding(
+            kind="rule", modules=(), edges=(), detail=f"{detail} since {verdict.baseline}"
+        )
+        for detail in newly_allowed(recorded.layers, recorded.forbid, config, graph)
+    )
+    if not extra:
+        return verdict
+    return verdict.model_copy(update={"findings": (*verdict.findings, *extra)})
 
 
 def _ungoverned_violations(baseline: Snapshot, graph, config: LayerConfig) -> tuple[Violation, ...]:
@@ -690,6 +714,7 @@ def _violation_to_dict(v: Violation) -> dict[str, object]:
         "target": v.target,
         "lines": list(v.lines),
         "path": v.path,
+        "type_checking_only": v.type_checking_only,
     }
 
 
@@ -809,7 +834,10 @@ def _required_rows_without_detail(rows: object) -> list[dict[str, object]]:
 
 
 def _rules_to_dict(rules: RulesFingerprint) -> dict[str, object]:
+    # Written only when on, so an unchanged config keeps writing the same bytes.
+    left_out = {"type_only_left_out": True} if rules.type_only_left_out else {}
     return {
+        **left_out,
         "exclude": list(rules.exclude),
         "forbid": [[src, dst] for src, dst in rules.forbid],
         "layers": [[name, list(patterns)] for name, patterns in rules.layers],
@@ -822,13 +850,14 @@ def _rules_to_dict(rules: RulesFingerprint) -> dict[str, object]:
 
 
 def _rules_from_dict(raw: dict[str, object]) -> RulesFingerprint:
-    return RulesFingerprint.canonical(
+    rules = RulesFingerprint.canonical(
         forbid=_forbid_from_raw(raw.get("forbid", [])),
         layers=_layers_from_raw(raw.get("layers", [])),
         required=_required_from_raw(raw.get("required", [])),
         exclude=_string_tuple(raw.get("exclude", []), "exclude"),
         roots=_string_tuple(raw.get("roots", []), "roots"),
     )
+    return rules.model_copy(update={"type_only_left_out": bool(raw.get("type_only_left_out"))})
 
 
 def _forbid_from_raw(raw: object) -> list[tuple[str, str]]:
@@ -902,6 +931,7 @@ def _violation_from_dict(d: dict[str, object]) -> Violation:
         target=str(d["target"]),
         lines=tuple(expect_int(x) for x in expect_list(d.get("lines", []))),
         path=str(d.get("path", "")),
+        type_checking_only=bool(d.get("type_checking_only", False)),
     )
 
 

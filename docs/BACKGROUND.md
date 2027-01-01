@@ -93,7 +93,7 @@ Here is the failure it was built for, compressed into one line. This is archy's 
 
 ```python
 # src/archy/graph.py
-from archy.cli import main    # convenience import. The diff looks harmless.
+from archy.cli import main  # convenience import. The diff looks harmless.
 ```
 
 ```console

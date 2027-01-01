@@ -3,8 +3,6 @@
 A leaf, so the matcher and the pattern checks need not load the whole config model.
 
 archy:owns        LayerSpec, is_floating_pattern
-archy:mirrored-by is_floating_pattern -> archy.contracts, archy.layers,
-                  archy.layers_check, archy.layers_match, archy.layers_patterns
 """
 
 from __future__ import annotations
@@ -17,6 +15,11 @@ class LayerSpec(BaseModel):
 
     name: str
     patterns: tuple[str, ...]
+    # `external: true`: `patterns` is filled from the scanned graph (`layers_open`).
+    external: bool = False
+    # Names its patterns do not take: third-party packages only a `**.` pattern
+    # matched, which the open layer keeps (`layers_open`).
+    not_names: frozenset[str] = frozenset()
 
 
 _FLOATING_PREFIX = "**."

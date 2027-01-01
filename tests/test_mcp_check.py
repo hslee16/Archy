@@ -291,7 +291,7 @@ def test_archy_yaml_exclude_plumbed_through_mcp(tmp_path: Path):
     (gen / "__init__.py").write_text("from myapp.baml_client.b import x\n")
     (gen / "b.py").write_text("from myapp.baml_client import other\n")
     (tmp_path / "archy.yaml").write_text("layers: {}\nforbid: []\nexclude: [baml_client]\n")
-    assert run_cycles(tmp_path, min_size=2, internal_only=True) == []
+    assert run_cycles(tmp_path, min_size=2, internal_only=True).cycles == ()
 
 
 def test_mcp_check_trips_scan_size_guard(tmp_path: Path):

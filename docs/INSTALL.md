@@ -44,9 +44,17 @@ Code plugin. Per client it writes up to three things:
    machine where an earlier version wrote that block removes it, leaving the text
    around it as it was (a rules file holding only that block is deleted).
 3. **A permission allowlist (Claude Code only)** so you are not prompted to
-   approve each of the 15 `mcp__archy__*` tools on first use. The rules it
+   approve each of the 14 read-only `mcp__archy__*` tools on first use.
+   `archy_snapshot` is left out, because running it again overwrites the
+   baseline a later `archy_diff` compares against, so Claude Code asks first:
+   expect one prompt when the agent takes its first baseline. The rules it
    added are listed in `archy-permissions.json` next to `settings.json`, so that
-   uninstall removes those and leaves any you had written yourself.
+   uninstall removes those and leaves any you had written yourself. Running
+   install again over an older one takes back the `archy_snapshot` rule that
+   one added; a rule you wrote yourself stays. With no
+   `archy-permissions.json`, archy goes by the rules present: where all of its
+   long-standing ones are allowed it takes them as its own, `archy_snapshot`
+   included, and otherwise leaves every rule as it is.
 
 It does **not** phone home, create an account, auto-update, or install the
 `archy` CLI. (If you want the `archy` command on your PATH for direct CLI use,

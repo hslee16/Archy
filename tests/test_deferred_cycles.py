@@ -99,8 +99,7 @@ def test_text_and_json_say_which_cycle_is_deferred(tmp_path: Path):
 
 def test_mcp_carries_the_label_on_the_wire(tmp_path: Path):
     root = _project(tmp_path, "import pkg.n\n", "def g():\n    import pkg.m\n")
-    cycles = run_cycles(root, min_size=2, internal_only=True)
-    assert isinstance(cycles, list)
+    cycles = run_cycles(root, min_size=2, internal_only=True).cycles
     (cycle,) = cycles
     dumped = cycle.model_dump()
     assert dumped["import_time"] is False
@@ -108,6 +107,6 @@ def test_mcp_carries_the_label_on_the_wire(tmp_path: Path):
     assert [e["deferred"] for e in dumped["edges"]] == [False, True]
     _content, structured = _call_tool(create_server(), "archy_cycles", {"path": str(root)})
     assert structured is not None
-    (wired,) = structured["result"]
+    (wired,) = structured["cycles"]
     assert wired["import_time"] is False
     assert wired["deferred_edges"] == 1

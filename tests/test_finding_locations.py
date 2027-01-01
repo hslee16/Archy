@@ -122,8 +122,7 @@ def test_mcp_payloads_carry_the_path_in_model_dump(project: Path):
     """Assert the serialized form: this is what the wire carries."""
     checked = run_check(project, config_path=None).model_dump()
     assert [v["path"] for v in checked["violations"]] == ["src/pkg/core/api.py"]
-    found = run_cycles(project, min_size=2, internal_only=True)
-    assert isinstance(found, list)  # exclusion is off, so the bare-list shape
+    found = run_cycles(project, min_size=2, internal_only=True).cycles
     cycles = [c.model_dump() for c in found]
     assert "src/pkg/cli/runner.py" in {e["path"] for c in cycles for e in c["edges"]}
 

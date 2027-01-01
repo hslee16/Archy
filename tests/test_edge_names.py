@@ -240,7 +240,8 @@ def _graph_over_mcp(project: Path, focus: list[str] | None, *, include_names: bo
         project,
         response_format="full",
         focus=focus,
-        depth=1,
+        # The dump does not read `depth`, so it has to be left at its default (#1964).
+        depth=1 if focus else 2,
         direction="both",
         internal_only=True,
         max_nodes=500,
@@ -311,8 +312,7 @@ def test_cycle_edges_carry_names(violating: Path) -> None:
     payload = json.loads(_cli("cycles", str(violating), "--format", "json"))
     edges = payload[0]["edges"]
     assert [e["names"] for e in edges] == [["L"], ["H"]]
-    found = run_cycles(violating, min_size=2, internal_only=True)
-    assert isinstance(found, list)
+    found = run_cycles(violating, min_size=2, internal_only=True).cycles
     (cycle,) = found
     assert [e["names"] for e in cycle.model_dump(mode="json")["edges"]] == [["L"], ["H"]]
 

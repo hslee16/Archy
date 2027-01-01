@@ -116,6 +116,7 @@ def summarize_dsm(dsm: DSM) -> DSMSummary:
         ),
         cross_group_edge_count=cross_group,
         unparsed_files=dsm.unparsed_files,
+        unreadable_dirs=dsm.unreadable_dirs,
     )
 
 
@@ -181,6 +182,7 @@ def build_dsm(
         group_by=group_by,
         weight=weight,
         unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
     )
 
 

@@ -487,7 +487,10 @@ def test_render_json_keys_are_stable():
     g = _g(("a", "b"))
     dsm = build_dsm(g)
     payload = render_json(dsm)
-    assert " ".join(sorted(payload)) == "cells group_by groups n ordering unparsed_files weight"
+    assert (
+        " ".join(sorted(payload))
+        == "cells group_by groups n ordering unparsed_files unreadable_dirs weight"
+    )
     assert payload["n"] == 2
 
 
@@ -718,15 +721,15 @@ def test_group_by_topological_scc_labels_are_sequential():
 def test_dsm_models_are_frozen():
     cell = DSMCell(row=0, col=1, weight=1.0)
     with pytest.raises(ValidationError):
-        cell.row = 99  # type: ignore[misc]
+        cell.row = 99  # ty: ignore[invalid-assignment]
     group = DSMGroup(label="x", members=("a",))
     with pytest.raises(ValidationError):
-        group.label = "y"  # type: ignore[misc]
+        group.label = "y"  # ty: ignore[invalid-assignment]
     dsm = DSM(
         ordering=("a",), groups=(group,), cells=(cell,), group_by="community", weight="imports"
     )
     with pytest.raises(ValidationError):
-        dsm.ordering = ()  # type: ignore[misc]
+        dsm.ordering = ()  # ty: ignore[invalid-assignment]
 
 
 def test_back_edge_count_is_strict_and_excludes_self_loops():

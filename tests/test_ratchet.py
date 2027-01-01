@@ -113,7 +113,13 @@ def test_new_modules_in_a_carried_cycle_are_named_on_the_pass_line():
         "(4 modules; the baseline's had 3); no other new "
     )
     assert verdict.model_dump()["grown_cycles"] == (
-        {"modules": ("a", "b", "c", "new"), "new_modules": ("new",), "baseline_size": 3},
+        {
+            "modules": ("a", "b", "c", "new"),
+            "new_modules": ("new",),
+            "baseline_size": 3,
+            "modules_omitted": 0,
+            "new_modules_omitted": 0,
+        },
     )
 
 

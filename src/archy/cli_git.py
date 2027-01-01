@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import functools
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TypedDict, TypeVar
@@ -25,6 +25,7 @@ from archy.cli_app import (
     path_argument,
     since_option,
 )
+from archy.cli_render_common import _unreadable_note
 from archy.cli_render_git import (
     _coupling_to_dict,
     _coupling_to_text,
@@ -65,6 +66,8 @@ from archy.gitlog import (
     since_window_empty,
 )
 from archy.graph import parse_project
+from archy.graph_assemble import unparsed_files
+from archy.graph_discovery import discover_with_unreadable
 from archy.hotspots import compute_function_hotspots, compute_hotspots
 from archy.path_kinds import is_test_path, project_relative_path
 from archy.refactor import (
@@ -79,6 +82,7 @@ from archy.refactor_lens import (
     validate_since,
 )
 from archy.refactor_notes import function_hotspots_since_refusal
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import scan_args
 
 
@@ -472,19 +476,31 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
         found = compute_near_duplicates(modules, parse_results, min_size=opts.min_nodes)
         rows = rows + list(found.groups)
         near_truncated = found.truncated
+    unreadable = discover_with_unreadable(path, **scan_args(path))[1]
     _emit(
         opts.fmt,
         lambda: _truncation_marked(
             _duplicates_to_dict(
-                rows, top_n=opts.top_n, min_nodes=opts.min_nodes, modules_scanned=len(modules)
+                rows,
+                top_n=opts.top_n,
+                min_nodes=opts.min_nodes,
+                modules_scanned=len(modules),
+                unparsed=unparsed_files(modules, parse_results, path.resolve()),
+                unreadable=unreadable,
             ),
             near_truncated,
         ),
-        lambda: _text_with_truncation(
-            _duplicates_to_text(
-                rows, top_n=opts.top_n, min_nodes=opts.min_nodes, modules_scanned=len(modules)
-            ),
-            near_truncated,
+        lambda: (
+            _text_with_truncation(
+                _duplicates_to_text(
+                    rows,
+                    top_n=opts.top_n,
+                    min_nodes=opts.min_nodes,
+                    modules_scanned=len(modules),
+                ),
+                near_truncated,
+            )
+            + _unreadable_note(unreadable)
         ),
     )
 
@@ -561,6 +577,8 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     )
     rows = rows_for_lens(priorities, opts.lens)
     view = _RefactorView(
+        unparsed_files=scan_caveats(g).unparsed_files,
+        unreadable_dirs=scan_caveats(g).unreadable_dirs,
         top_n=opts.top_n,
         since=opts.since,
         min_risk=opts.min_risk,
@@ -578,7 +596,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     _emit(
         opts.fmt,
         lambda: _refactor_to_dict(rows, view),
-        lambda: _refactor_to_text(rows, view),
+        lambda: _refactor_to_text(rows, view) + _unreadable_note(view.unreadable_dirs),
     )
 
 
@@ -599,7 +617,7 @@ def _behavioral_history_refusal(missing_git: str) -> Refusal:
 
 
 @contextmanager
-def _since_errors(*, config_path: Path | None = None) -> Iterator[None]:
+def _since_errors(*, config_path: Path | None = None) -> Generator[None]:
     """Keep invalid git-history windows behind the CLI error boundary.
 
     Preflight callers preserve malformed-config precedence without doing a graph scan.

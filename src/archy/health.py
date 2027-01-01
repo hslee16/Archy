@@ -26,11 +26,12 @@ counted as clean.
 
 archy:owns        FileFindings, FileHealth, HealthReport, compute_health,
                   file_findings, function_findings, limits_for, python_files,
-                  refuse_dead_sections
+                  refuse_dead_sections, worst
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health,
                   file_findings -> archy.smell_diff, bench.health_parity,
-                  python_files -> archy.diff_since, archy.smell_diff
+                  python_files -> archy.diff_since, archy.smell_diff,
+                  worst -> archy.cli_health, archy.mcp_runs_health
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from archy.gitlog import changed_python_since
 from archy.glob_match import GlobMatcher
@@ -61,7 +62,7 @@ from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.health_bumps import bumpy_road_bumps
 from archy.health_cc import cs_cyclomatic, is_elif, mean_complexity
-from archy.health_churn import commits_per_file
+from archy.health_churn import commits_per_file, shallow_churn_notes
 from archy.health_directives import (
     DirectiveError,
     directives_above,
@@ -114,6 +115,19 @@ class FileHealth(BaseModel):
     commits: int | None = None
 
 
+class _Uncut(BaseModel):
+    """The totals of a report whose lists were cut to the worst entries (#1968)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    files_scanned: int
+    code_lines: int
+    files_with_findings: int
+    findings_total: int
+    suppressed_total: int
+    findings_per_commit: float | None
+
+
 class HealthReport(BaseModel):
     """Findings, per-file counts and the LoC-weighted project number."""
 
@@ -123,6 +137,8 @@ class HealthReport(BaseModel):
     findings: tuple[Finding, ...]
     skipped: tuple[SkippedFile, ...] = ()
     notes: tuple[str, ...] = ()
+    # `--churn` on a shallow clone: commit counts are truncated (#1951).
+    shallow_history: bool = False
     # Findings a `# archy: disable=<smell>` comment turned off (#873): listed in
     # full, never dropped, and left out of every total above.
     suppressed: tuple[Finding, ...] = ()
@@ -137,30 +153,57 @@ class HealthReport(BaseModel):
     # Rules the `health:` block of archy.yaml loosened (#873), each with the default
     # it replaces: a smell switched off or flagged from a higher value.
     loosened: tuple[str, ...] = ()
+    # Set by `worst`, so the totals still describe the whole run.
+    uncut: _Uncut | None = Field(default=None, exclude=True)
 
     @computed_field
     @property
     def files_scanned(self) -> int:
+        return self.uncut.files_scanned if self.uncut else len(self.files)
+
+    @computed_field
+    @property
+    def files_shown(self) -> int:
         return len(self.files)
 
     @computed_field
     @property
+    def findings_shown(self) -> int:
+        return len(self.findings)
+
+    @computed_field
+    @property
+    def suppressed_shown(self) -> int:
+        return len(self.suppressed)
+
+    @computed_field
+    @property
+    def unparsed_files(self) -> tuple[str, ...]:
+        """The paths in `skipped`, under the name every other tool uses (#1966)."""
+        return tuple(file.path for file in self.skipped)
+
+    @computed_field
+    @property
     def code_lines(self) -> int:
+        if self.uncut:
+            return self.uncut.code_lines
         return sum(f.code_lines for f in self.files)
 
     @computed_field
     @property
     def findings_total(self) -> int:
-        return len(self.findings)
+        return self.uncut.findings_total if self.uncut else len(self.findings)
 
     @computed_field
     @property
     def suppressed_total(self) -> int:
-        return len(self.suppressed)
+        return self.uncut.suppressed_total if self.uncut else len(self.suppressed)
 
     @computed_field
     @property
     def files_with_findings(self) -> int:
+        if self.uncut:
+            return self.uncut.files_with_findings
         return sum(1 for f in self.files if f.findings)
 
     @computed_field
@@ -183,10 +226,49 @@ class HealthReport(BaseModel):
         0.6; the unweighted mean of the findings, 4 / 3, would hide that the
         busy files are the clean ones.
         """
+        if self.uncut:
+            return self.uncut.findings_per_commit
         total = sum(f.commits or 0 for f in self.files)
         if total == 0:
             return None
         return round(sum((f.commits or 0) * f.findings for f in self.files) / total, 3)
+
+
+def worst(report: HealthReport, top_n: int) -> HealthReport:
+    """`report` cut to its `top_n` worst files and findings, totals kept (#1968).
+
+    A finding is worse the further its value is past the threshold, as a ratio so
+    that smells in different units compare. A file with no finding is left out.
+    """
+    files = sorted((f for f in report.files if f.findings), key=lambda f: (-f.findings, f.path))
+    uncut = _Uncut(
+        files_scanned=report.files_scanned,
+        code_lines=report.code_lines,
+        files_with_findings=report.files_with_findings,
+        findings_total=report.findings_total,
+        suppressed_total=report.suppressed_total,
+        findings_per_commit=report.findings_per_commit,
+    )
+    # Only when something with a finding is left out; clean files alone are not news.
+    left_out = max(len(files), len(report.findings), len(report.suppressed)) > top_n
+    cut = (
+        f"Listing at most the {top_n} worst findings, suppressed findings and files; "
+        "the totals cover them all.",
+    )
+    return report.model_copy(
+        update={
+            "files": tuple(files[:top_n]),
+            "findings": _furthest_past(report.findings, top_n),
+            "suppressed": _furthest_past(report.suppressed, top_n),
+            "notes": report.notes + (cut if left_out else ()),
+            "uncut": uncut,
+        }
+    )
+
+
+def _furthest_past(findings: tuple[Finding, ...], top_n: int) -> tuple[Finding, ...]:
+    ranked = sorted(findings, key=lambda f: (-f.value / f.threshold, f.path, f.line, f.smell))
+    return tuple(ranked[:top_n])
 
 
 def _starts_with_receiver(positional: list[ast.arg]) -> bool:
@@ -570,7 +652,8 @@ def _select(known: dict[str, Path], files: tuple[str, ...]) -> dict[str, Path]:
     chosen: dict[str, Path] = {}
     for ref in files:
         wanted = ref.strip().removeprefix("./").rstrip("/")
-        hits = [p for p in known if p == wanted or p.startswith(wanted + "/")]
+        # "." is the scanned root itself, so every file is under it.
+        hits = [p for p in known if wanted in (".", p) or p.startswith(wanted + "/")]
         if not hits:
             near = suggest_modules(known, wanted)
             hint = f" Did you mean: {', '.join(near)}?" if near else ""
@@ -681,7 +764,10 @@ def compute_health(
         root,
     )
     notes.extend(file_notes)
+    shallow = shallow_churn_notes(root, churn)
+    notes.extend(shallow)
     return HealthReport(
+        shallow_history=bool(shallow),
         files=tuple(scanned),
         findings=tuple(findings),
         skipped=tuple(skipped),

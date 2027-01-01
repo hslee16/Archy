@@ -18,9 +18,9 @@ np = pytest.importorskip("numpy")  # bench-only dependency: skip where it is abs
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import embedding_oracle_generate_run as run  # ty: ignore[unresolved-import]  (path set above)
-import embedding_oracle_vectors as vec  # ty: ignore[unresolved-import]  (path set above)
-from embedding_oracle_registered import keys_sha256  # ty: ignore[unresolved-import]
+import embedding_oracle_generate_run as run  # ty: ignore[import-not-found]  (path set above)
+import embedding_oracle_vectors as vec  # ty: ignore[import-not-found]  (path set above)
+from embedding_oracle_registered import keys_sha256  # ty: ignore[import-not-found]
 
 from tests.emb587_helpers import sha, unit, write_meta, write_shard, write_vectors
 

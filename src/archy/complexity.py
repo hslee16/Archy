@@ -20,7 +20,8 @@ module scope doesn't have a CC analogue.
 archy:owns        FunctionFeatures, compute_function_complexity,
                   extract_function_features, extract_token_bags, walk_functions
 archy:mirrored-by FunctionFeatures -> archy.duplicates, archy.smell_diff,
-                  _node_text -> archy.parse_strings, archy.parser,
+                  _node_text -> archy.parse_bindings, archy.parse_main_guard,
+                  archy.parse_plain, archy.parse_strings, archy.parser,
                   extract_function_features -> archy.duplicates, archy.smell_diff,
                   extract_token_bags -> archy.duplicates,
                   bench.duplicates_recall_experiment, bench.embedding_oracle_a_target
@@ -35,6 +36,7 @@ import tree_sitter_python as tsp
 from pydantic import BaseModel, ConfigDict
 from tree_sitter import Language, Node, Parser
 
+from archy.parse_gaps import readable
 from archy.parse_models import FunctionComplexity
 
 PY_LANGUAGE = Language(tsp.language())
@@ -62,7 +64,8 @@ _BRANCH_NODE_TYPES = frozenset(
 
 
 def _parse(source: bytes):
-    return Parser(PY_LANGUAGE).parse(source)
+    # Only the tree is kept: its offsets index `source` too (#1937).
+    return readable(source, Parser(PY_LANGUAGE).parse)[1]
 
 
 def _node_text(node, source: bytes) -> str:

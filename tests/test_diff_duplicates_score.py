@@ -17,7 +17,7 @@ import pytest
 # cannot shadow stdlib/installed imports, mirroring tests/test_q1b_run.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import diff_duplicates_score as sc  # ty: ignore[unresolved-import]  (added to sys.path above)
+import diff_duplicates_score as sc  # ty: ignore[import-not-found]  (added to sys.path above)
 
 OK = {"firing_rate": 0.02, "scorable": 30, "repos": 10}
 
