@@ -37,7 +37,7 @@ from archy.diff_since import (
 from archy.diff_summary import (
     summarize_diff,
 )
-from archy.gitlog import argument_message
+from archy.gitlog import ArgumentRefusal, argument_message, require_commit
 from archy.layers_config import discover_config, load_config
 from archy.mcp_payloads import (
     BriefLayer,
@@ -219,13 +219,35 @@ def _with_strict(compared: _Comparison, *, target: Path | None, label: str) -> D
     return compared.report.model_copy(update={"strict": verdict})
 
 
+def _no_history_to_compare(path: Path, since: str) -> str | None:
+    """Why the project has no commit to compare against, or None if `since` names one.
+
+    Outside git, or before the first commit, is a fact about the project and is
+    answered in-band. A ref that is not a commit is the caller's argument, and
+    raises ValueError (#1960).
+    """
+    try:
+        require_commit(path, since)
+    except ArgumentRefusal as exc:
+        return argument_message(exc)
+    except ValueError:
+        try:
+            require_commit(path, "HEAD")
+        except ValueError:
+            return "the repository has no commit yet, so there is nothing to compare against."
+        raise
+    return None
+
+
 def _diff_at_ref(
     path: Path, since: str, *, baseline: str | None, strict: bool
 ) -> DiffReport | DiffErrorPayload:
     if baseline is not None:
-        return DiffErrorPayload(
-            error="`since` reads the baseline from git, so it cannot be combined with `baseline`."
+        raise ValueError(
+            "`since` reads the baseline from git, so it cannot be combined with `baseline`."
         )
+    if unanswerable := _no_history_to_compare(path, since):
+        return DiffErrorPayload(error=unanswerable)
     try:
         snapshot = baseline_at_ref(path, since, _load_graph_pair, graph_kwargs)
         # Inside, so a refused `health:` section in today's config is a payload too.
@@ -239,27 +261,32 @@ def _diff_at_ref(
     return _with_strict(compared, target=None, label=since)
 
 
-def _baseline_file(
-    path: Path, baseline: str | None, strict: bool
-) -> tuple[Snapshot, Path] | DiffErrorPayload:
-    """The stored baseline a diff reads, with where it was read, or why there is none."""
-    if strict and baseline is None:
+def _require_strict_baseline(path: Path, baseline: str | None, target: Path) -> None:
+    """Raise unless `target` is a file a strict gate may read."""
+    suggested = path / "archy-baseline.json"
+    if baseline is None:
         # Same rule as the CLI: `.archy/baseline.json` is what archy_snapshot
         # overwrites, so a strict gate reading it could be grandfathered by the
         # very call the agent is told to make at the start of a task.
-        create = create_baseline_command(path, path / "archy-baseline.json")
-        return DiffErrorPayload(
-            error=(
-                "strict=True needs `baseline`: a committed file such as "
-                f"archy-baseline.json, created with `{create}`. It never reads "
-                ".archy/baseline.json, which archy_snapshot overwrites."
-            )
+        raise ValueError(
+            "strict=True needs `baseline`: a committed file such as "
+            f"archy-baseline.json, created with `{create_baseline_command(path, suggested)}`. "
+            "It never reads .archy/baseline.json, which archy_snapshot overwrites."
         )
+    if problem := strict_baseline_problem(path, target, suggested=suggested):
+        raise ValueError(problem)
+
+
+def _baseline_file(
+    path: Path, baseline: str | None, strict: bool
+) -> tuple[Snapshot, Path] | DiffErrorPayload:
+    """The stored baseline a diff reads, with where it was read, or why there is none.
+
+    Raises ValueError when the arguments themselves are wrong (#1960).
+    """
     target = default_baseline_path(path) if baseline is None else path / baseline
-    if strict and (
-        problem := strict_baseline_problem(path, target, suggested=path / "archy-baseline.json")
-    ):
-        return DiffErrorPayload(error=problem)
+    if strict:
+        _require_strict_baseline(path, baseline, target)
     try:
         snapshot = read_snapshot(target)
     except ValueError as exc:
@@ -279,6 +306,8 @@ def _baseline_file(
 def run_diff(
     path: Path, *, baseline: str | None = None, strict: bool = False, since: str | None = None
 ) -> DiffReport | DiffErrorPayload:
+    if baseline == "":
+        raise ValueError("`baseline` is empty; name a baseline file, or leave it out.")
     if since is not None:
         return _diff_at_ref(path, since, baseline=baseline, strict=strict)
     stored = _baseline_file(path, baseline, strict)
@@ -299,7 +328,7 @@ def apply_strict_smells(
     Refused without `strict`: the smells would have no verdict to join.
     """
     if not strict:
-        return DiffErrorPayload(error="`strict_smells` applies to `strict=True`; set both.")
+        raise ValueError("`strict_smells` applies to `strict=True`; set both.")
     if isinstance(report, DiffErrorPayload) or report.strict is None:
         return report
     verdict = with_smell_findings(report.strict, report.smells)

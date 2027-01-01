@@ -24,7 +24,8 @@ archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusE
                   normalize_py_path, parse_name_status_z, refuse_files_outside,
                   require_commit, resolve_changed_paths, resolve_repo_root,
                   resolve_since_log_args, since_window_empty, tracked_links
-archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
+archy:mirrored-by ArgumentRefusal -> archy.health_churn, archy.mcp_runs_diff,
+                  NoCommitsError -> archy.cli_git, archy.health_churn,
                   archy.refactor_lens, argument_message -> archy.mcp,
                   archy.mcp_runs_diff, changed_files_since -> archy.affected_since,
                   archy.since_change, changed_python_since -> archy.health,
@@ -34,12 +35,12 @@ archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
                   archy.health_churn, archy.mcp_runs_git,
                   no_history_phrase -> archy.cli_git, archy.health_churn,
                   archy.hotspots, archy.refactor_lens,
-                  require_commit -> archy.gitcheckout, archy.score_compare,
-                  archy.since_change, resolve_changed_paths -> archy.cli_graph,
-                  archy.mcp_runs_graph, archy.run_all,
-                  resolve_since_log_args -> archy.cli_git, archy.coupling,
-                  archy.refactor_lens, since_window_empty -> archy.cli_git,
-                  archy.mcp_runs_git
+                  require_commit -> archy.gitcheckout, archy.mcp_runs_diff,
+                  archy.score_compare, archy.since_change,
+                  resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
+                  archy.run_all, resolve_since_log_args -> archy.cli_git,
+                  archy.coupling, archy.refactor_lens,
+                  since_window_empty -> archy.cli_git, archy.mcp_runs_git
 """
 
 from __future__ import annotations

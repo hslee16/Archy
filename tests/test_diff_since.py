@@ -7,6 +7,7 @@ that depends on the history first asserts the history holds the case it is about
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -20,6 +21,7 @@ from archy.diff_since import baseline_at_ref
 from archy.gitcheckout import checkout_at
 from archy.gitlog import changed_python_since
 from archy.mcp import create_server
+from archy.mcp_compat import ToolError
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
 
@@ -287,21 +289,49 @@ def _union_payload(wire: dict | None) -> dict:
     return wire["result"] if set(wire) == {"result"} else wire
 
 
-def test_mcp_reports_the_same_diff_and_refuses_with_error(repo: Path):
+def test_mcp_reports_the_same_diff(repo: Path):
     _content, wire = call_tool(create_server(), "archy_diff", {"path": str(repo), "since": "HEAD"})
     assert _cycle_members(_union_payload(wire), "added") == [["pkg.a", "pkg.b"]]
 
-    _content, bad = call_tool(
-        create_server(), "archy_diff", {"path": str(repo), "since": "no-such-ref"}
-    )
-    assert "'no-such-ref' is not a git ref" in _union_payload(bad)["error"]
 
-    _content, mixed = call_tool(
-        create_server(),
-        "archy_diff",
-        {"path": str(repo), "since": "HEAD", "baseline": "b.json"},
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"since": "no-such-ref"}, "'no-such-ref' is not a git ref"),
+        ({"since": "HEAD", "baseline": "b.json"}, "cannot be combined"),
+        ({"baseline": ""}, "`baseline` is empty"),
+        ({"strict": True}, "strict=True needs `baseline`"),
+        ({"strict": True, "baseline": ".archy/baseline.json"}, "`archy snapshot` overwrites"),
+        ({"since": "HEAD", "strict_smells": True}, "applies to `strict=True`"),
+    ],
+)
+def test_mcp_raises_for_a_wrong_argument(repo: Path, args: dict, said: str):
+    """The caller has to change the call, so it is `isError`, as in the other tools (#1960)."""
+    with pytest.raises(ToolError, match=re.escape(said)):
+        call_tool(create_server(), "archy_diff", {"path": str(repo), **args})
+
+
+def test_mcp_answers_in_band_before_the_first_commit(tmp_path: Path):
+    """`HEAD` is the documented way to ask, so the call is not what is wrong (#1960)."""
+    (tmp_path / "a.py").write_text("")
+    git(tmp_path, "init", "-q")
+
+    _content, wire = call_tool(
+        create_server(), "archy_diff", {"path": str(tmp_path), "since": "HEAD"}
     )
-    assert "cannot be combined" in _union_payload(mixed)["error"]
+
+    assert "has no commit yet" in _union_payload(wire)["error"]
+
+
+def test_mcp_answers_in_band_outside_a_git_repository(tmp_path: Path):
+    """Nothing is wrong with the call there, so it stays a result (#1960)."""
+    (tmp_path / "a.py").write_text("")
+
+    _content, wire = call_tool(
+        create_server(), "archy_diff", {"path": str(tmp_path), "since": "HEAD"}
+    )
+
+    assert "is not inside a git repository" in _union_payload(wire)["error"]
 
 
 def test_mcp_strict_against_a_ref_reports_the_new_cycle(repo: Path):

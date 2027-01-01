@@ -348,10 +348,8 @@ def test_run_diff_strict_needs_a_committed_baseline(tmp_path: Path):
     project = _write_cyclic_ratchet_project(tmp_path)
     run_snapshot(project)
 
-    result = run_diff(project, strict=True)
-
-    assert isinstance(result, DiffErrorPayload)
-    assert "strict=True needs `baseline`" in result.error
+    with pytest.raises(ValueError, match="strict=True needs `baseline`"):
+        run_diff(project, strict=True)
 
 
 def test_run_diff_strict_is_not_grandfathered_by_a_resnapshot(tmp_path: Path):
@@ -387,10 +385,8 @@ def test_run_diff_strict_refuses_the_default_snapshot_file(tmp_path: Path):
     project = _write_cyclic_ratchet_project(tmp_path)
     _add_cycle_and_resnapshot(project)
 
-    result = run_diff(project, baseline=".archy/baseline.json", strict=True)
-
-    assert isinstance(result, DiffErrorPayload)
-    assert "the file `archy snapshot` overwrites" in result.error
+    with pytest.raises(ValueError, match="the file `archy snapshot` overwrites"):
+        run_diff(project, baseline=".archy/baseline.json", strict=True)
 
 
 def test_run_diff_missing_committed_baseline_says_it_resolves_against_path(tmp_path: Path):

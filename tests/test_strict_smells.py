@@ -146,5 +146,5 @@ def test_mcp_fails_on_a_gained_smell_only_with_strict_smells(project: Path):
 
 def test_mcp_refuses_strict_smells_without_strict(project: Path):
     report = run_diff(project, since="HEAD")
-    refused = apply_strict_smells(report, strict=False)
-    assert refused.model_dump() == {"error": "`strict_smells` applies to `strict=True`; set both."}
+    with pytest.raises(ValueError, match="applies to `strict=True`; set both"):
+        apply_strict_smells(report, strict=False)
