@@ -523,4 +523,7 @@ ARCHY_HEALTH_DESCRIPTION = (
     "file (`function` is `<module>`), which no comment suppresses. This is a "
     "diagnostic that says which functions are over which thresholds; it does not "
     "say the code is healthier or less buggy, and it is never part of the score."
+    " With no `files` or `since`, only the 20 worst findings, suppressed findings and files "
+    "are listed "
+    "(`top_n` moves the cut); the `*_total` counts and `files_scanned` cover them all."
 )

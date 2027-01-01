@@ -116,5 +116,9 @@ HealthFiles = Annotated[list[str] | None, _told("Files to check; left out, all o
 IncludeTests = Annotated[bool, _told("Include test files.")]
 HealthSince = Annotated[str | None, _told("A git ref; check only the files that differ.")]
 Churn = Annotated[bool, _told("Add each file's commit count.")]
+HealthTopN = Annotated[
+    int | None,
+    _at_least(1, "Worst findings and files to return; left out, 20, or all with files or since."),
+]
 MinFamily = Annotated[int, _at_least(2, "Smallest naming family to report.")]
 Module = Annotated[str, _told("The module: a dotted name or a file path.")]

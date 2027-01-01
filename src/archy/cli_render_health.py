@@ -48,7 +48,11 @@ def _summary_line(report: HealthReport) -> str:
     if report.findings_per_commit is not None:
         summary += f"; {report.findings_per_commit} findings per commit (churn-weighted)"
     if report.suppressed:
-        summary += f"; {report.suppressed_total} suppressed by archy directive(s), listed above"
+        shown = report.suppressed_shown
+        listed = "" if shown == report.suppressed_total else f"{shown} "
+        summary += (
+            f"; {report.suppressed_total} suppressed by archy directive(s), {listed}listed above"
+        )
     if report.loosened:
         summary += f"; {len(report.loosened)} rule(s) loosened by archy.yaml, listed above"
     if report.skipped:
