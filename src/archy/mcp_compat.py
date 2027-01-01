@@ -48,7 +48,7 @@ import json
 # CI. Working against an mcp 2.x environment inverts this: ty will flag the 1.x
 # lines instead and call these suppressions unused. Flip them, do not delete
 # them, and do not "fix" it by dropping a branch.
-from mcp.types import ContentBlock, TextContent
+from mcp.types import CallToolResult, ContentBlock, TextContent
 
 try:  # mcp >= 2
     from mcp.server import MCPServer as Server  # ty: ignore[missing-module-member]
@@ -73,11 +73,14 @@ class _ArchyServer(Server):
                 keys = ", ".join(repr(key) for key in unknown)
                 raise ToolError(f"Error executing tool {name}: {label} {keys}")
         result = await super().call_tool(name, arguments, *args, **kwargs)
-        # mcp 1.x returns `(content, structured)` with the content indented, at
-        # half as much again as the data; 2.x already writes it compact (#1967).
+        # mcp 1.x and 2.0 indent the content, at half as much again as the data
+        # (#1967). 1.x returns `(content, structured)`, 2.x a `CallToolResult`.
         if isinstance(result, tuple):
             content, structured = result
             return [_compact(block) for block in content], structured
+        if isinstance(result, CallToolResult):
+            content = [_compact(block) for block in result.content]
+            return result.model_copy(update={"content": content})
         return result
 
 

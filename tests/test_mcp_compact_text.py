@@ -16,6 +16,8 @@ def _project(root: Path) -> Path:
     (root / "pkg" / "__init__.py").write_text("")
     (root / "pkg" / "a.py").write_text("def café():\n    return 1\n")
     (root / "pkg" / "b.py").write_text("import pkg.a\n")
+    # A name both answers carry, to show it is not escaped.
+    (root / "pkg" / "ünï.py").write_text("def g(:\n")
     return root
 
 
@@ -37,3 +39,4 @@ def test_the_text_block_is_the_data_without_indentation(tmp_path: Path, tool: st
     data = json.loads(block.text)
     assert data == structured.get("result", structured)
     assert block.text == json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+    assert "pkg/ünï.py" in block.text
