@@ -499,6 +499,7 @@ def _contracts_to_dict(result: ContractsResult) -> dict:
                 "type": c.contract_type,
                 "kept": c.kept,
                 "matched_nothing": c.matched_nothing,
+                "unchecked": c.unchecked,
                 "unmatched_expressions": list(c.unmatched_expressions),
                 # The adapter sorts top-level sets, but protected/acyclic metadata
                 # still nests dataclasses and sets. Use MCP's JSON conversion (#1383).

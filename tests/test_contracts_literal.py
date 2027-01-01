@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -77,6 +78,21 @@ def test_a_literal_import_off_the_path_changes_nothing(tmp_path: Path) -> None:
 
     assert (result.kept, result.broken, result.verified) == (1, 0, True)
     assert result.contracts[0].warnings == ()
+
+
+def test_the_json_output_carries_why_it_was_not_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise ValueError("two modules share a name")
+
+    monkeypatch.setattr("archy.contracts_literal.build_graph", refuse)
+    project = _project(tmp_path, '__import__("lit_app.plugins")\n', ".importlinter")
+
+    result = CliRunner().invoke(main, ["contracts", str(project), "--format", "json"])
+
+    assert result.exit_code == 1, result.output
+    assert "were not checked" in json.loads(result.stdout)["contracts"][0]["unchecked"]
 
 
 def test_the_command_fails_and_says_why(tmp_path: Path) -> None:
