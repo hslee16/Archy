@@ -11,6 +11,7 @@ from pathlib import Path
 
 import networkx as nx
 
+from archy.argument_bounds import MIN_SIZE, STRICT_TOLERANCE, VIEWS, require_one_of
 from archy.cycles import (
     CycleScan,
     scan_cycles,
@@ -99,8 +100,7 @@ def run_cycles(
     A bare list reached mcp 1.x clients as no content at all when it was empty,
     and changed shape whenever the scan had something to add.
     """
-    if min_size < 1:
-        raise ValueError(f"min_size must be >= 1; got {min_size}")
+    MIN_SIZE.require("min_size", min_size)
     graph = _load_graph(path, internal_only=internal_only)
     if internal_module_count(graph) == 0:
         # A bare `[]` here would read as "no cycles"; an agent cannot tell it from
@@ -206,8 +206,7 @@ def run_score(
     strict: bool,
     strict_tolerance: float,
 ) -> ScorePayload:
-    if not 0.0 <= strict_tolerance <= 1.0:
-        raise ValueError(f"strict_tolerance must be in [0, 1]; got {strict_tolerance}")
+    STRICT_TOLERANCE.require("strict_tolerance", strict_tolerance)
 
     graph, score = _load_scored(path, internal_only=internal_only)
     if score.inputs.module_count == 0:
@@ -362,8 +361,7 @@ def archy_score(
     gating = _gating_arguments(internal_only, record, strict, strict_tolerance)
     if view == "history":
         return _history_view(root, last_n=last_n, compare_to=compare_to, gating=gating)
-    if view != "current":
-        raise ValueError(f"view must be 'current' or 'history'; got {view!r}")
+    require_one_of("view", view, VIEWS)
     refuse_unused({"last_n": last_n != 10}, needs="view='history'")
     if compare_to is not None:
         return _short_chain(run_score_comparison(root, compare_to, gating=gating))

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from archy.argument_bounds import TOP_N
 from archy.health import compute_health, worst
 from archy.mcp_params import Churn, HealthFiles, HealthSince, HealthTopN, IncludeTests, ProjectPath
 from archy.mcp_payloads import HealthPayload
@@ -81,8 +82,7 @@ def _cut_at(top_n: int | None, *, lookup: bool) -> int | None:
     """Where to cut the answer: a lookup (`files`, `since`) gets all it asked for."""
     if top_n is None:
         return None if lookup else _DEFAULT_TOP_N
-    if top_n < 1:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    TOP_N.require("top_n", top_n)
     return top_n
 
 
