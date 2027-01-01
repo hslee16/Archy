@@ -24,6 +24,7 @@ from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError
 from archy.layers_check import compute_coverage
 from archy.layers_config import discover_config, load_config
 from archy.layers_models import LayerConfig, LayerCoverage
+from archy.mcp_params import Contracts, IncludeTests, MinFamily, Module, ProjectPath, TopN
 from archy.mcp_payloads import (
     BriefPayload,
     ContractsPayload,
@@ -186,10 +187,10 @@ def _unverified_forbid_reason(
 
 
 def archy_brief(
-    path: str,
-    top_n: int = 8,
-    contracts: bool = False,
-    include_tests: bool = False,
+    path: ProjectPath,
+    top_n: TopN = 8,
+    contracts: Contracts = False,
+    include_tests: IncludeTests = False,
 ) -> BriefPayload:
     return run_brief(
         _project_dir(path), top_n=top_n, with_contracts=contracts, include_tests=include_tests
@@ -197,12 +198,17 @@ def archy_brief(
 
 
 def archy_conventions(
-    path: str, min_family: int = 2, include_tests: bool = False, top_n: int = 12
+    path: ProjectPath,
+    min_family: MinFamily = 2,
+    include_tests: IncludeTests = False,
+    top_n: TopN = 12,
 ) -> RankedConventions:
     return run_conventions(
         _project_dir(path), min_family=min_family, include_tests=include_tests, top_n=top_n
     )
 
 
-def archy_module_view(path: str, module: str, include_tests: bool = False) -> ModuleView:
+def archy_module_view(
+    path: ProjectPath, module: Module, include_tests: IncludeTests = False
+) -> ModuleView:
     return run_module_view(_project_dir(path), module, include_tests=include_tests)

@@ -30,6 +30,7 @@ from __future__ import annotations
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     SerializerFunctionWrapHandler,
     computed_field,
     model_serializer,
@@ -48,6 +49,15 @@ from archy.parse_models import OpaqueImport
 from archy.scan_caveats import NamespaceGap
 from archy.score import VACUOUS_SCORE_NOTE, Score, ScoreInputs
 from archy.score_compare_models import ScoreComparison
+
+# Which way each number is better, said where a client reads the schema (#1965).
+_OVERALL = "0 to 1, higher is better."
+_EDIT_RISK = "0 to 1, higher is riskier to edit."
+_INSTABILITY = (
+    "0 (only depended on, or no imports either way) to 1 (only depends on others); not a grade."
+)
+_PROPAGATION = "0 to 1, share of the project a change here can reach; lower is better."
+_PRIORITY = "Higher means refactor sooner."
 
 
 class ScoreComponents(BaseModel):
@@ -76,7 +86,7 @@ class ScoreGate(BaseModel):
 class ScorePayload(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    overall: float
+    overall: float = Field(description=_OVERALL)
     components: ScoreComponents
     inputs: ScoreInputs
     gate: ScoreGate | None = None
@@ -276,7 +286,7 @@ class LoadBearingModule(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     module: str
-    edit_risk: float
+    edit_risk: float = Field(description=_EDIT_RISK)
 
 
 class InvariantBrief(BaseModel):
@@ -299,7 +309,7 @@ class InvariantBrief(BaseModel):
     # reading the code: a missing import looks like nothing at all.
     required_reach: tuple[RequiredReach, ...] = ()
     acyclic: bool
-    overall: float
+    overall: float = Field(description=_OVERALL)
     components: ScoreComponents
     load_bearing: tuple[LoadBearingModule, ...]
 
@@ -339,7 +349,7 @@ class DiffErrorPayload(BaseModel):
 class TrendRowScore(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    overall: float
+    overall: float = Field(description=_OVERALL)
     modularity: float
     acyclicity: float
     depth: float
@@ -389,9 +399,9 @@ class GraphNode(BaseModel):
     path: str | None = None
     is_package: bool | None = None
     opaque_imports: tuple[OpaqueImport, ...] = ()
-    instability: float | None = None
-    propagation_cost: float | None = None
-    edit_risk: float | None = None
+    instability: float | None = Field(None, description=_INSTABILITY)
+    propagation_cost: float | None = Field(None, description=_PROPAGATION)
+    edit_risk: float | None = Field(None, description=_EDIT_RISK)
     # Cyclomatic complexity of the module's functions; None on an external node.
     function_count: int | None = None
     cc_sum: int | None = None
@@ -454,9 +464,9 @@ class GraphSummaryEntry(BaseModel):
 
     module: str
     value: float
-    instability: float | None = None
-    propagation_cost: float | None = None
-    edit_risk: float | None = None
+    instability: float | None = Field(None, description=_INSTABILITY)
+    propagation_cost: float | None = Field(None, description=_PROPAGATION)
+    edit_risk: float | None = Field(None, description=_EDIT_RISK)
 
 
 class GraphSummaryPayload(BaseModel):
@@ -481,13 +491,13 @@ class RefactorPriorityEntry(BaseModel):
     module: str
     path: str | None
     lenses: tuple[str, ...]
-    priority: float
+    priority: float = Field(description=_PRIORITY)
     cc_sum: int | None
     churn: int | None
     hotspot_score: int | None
-    edit_risk: float
-    propagation_cost: float
-    instability: float
+    edit_risk: float = Field(description=_EDIT_RISK)
+    propagation_cost: float = Field(description=_PROPAGATION)
+    instability: float = Field(description=_INSTABILITY)
     fan_in: int
     rationale: str
 

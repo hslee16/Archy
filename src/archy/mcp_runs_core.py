@@ -35,6 +35,7 @@ from archy.graph_discovery import discover_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, IfPresent
 from archy.graph_ref_scan import is_scanning_ref
 from archy.layers_config import discover_config
+from archy.mcp_params import GROUPINGS, LENSES, RESPONSE_FORMATS, WEIGHTS
 from archy.mcp_payloads import ScoreComponents
 from archy.scan_config import (
     graph_kwargs,
@@ -63,7 +64,7 @@ def resolve_against(path: Path, files: list[Path]) -> list[Path]:
 
 
 def _validate_response_format(response_format: str) -> None:
-    if response_format not in ("summary", "full"):
+    if response_format not in RESPONSE_FORMATS:
         raise ValueError(f"response_format must be 'summary' or 'full'; got {response_format!r}")
 
 
@@ -73,19 +74,19 @@ def validate_impact_mode(mode: str) -> None:
 
 
 def _validate_refactor_lens(lens: str) -> None:
-    if lens not in ("fused", "behavioral", "structural"):
+    if lens not in LENSES:
         raise ValueError(f"lens must be 'fused', 'behavioral', or 'structural'; got {lens!r}")
 
 
 def _validate_group_by(group_by: str) -> None:
-    if group_by not in ("community", "layer", "topological"):
+    if group_by not in GROUPINGS:
         raise ValueError(
             f"group_by must be 'community', 'layer', or 'topological'; got {group_by!r}"
         )
 
 
 def _validate_weight(weight: str) -> None:
-    if weight not in ("imports", "calls"):
+    if weight not in WEIGHTS:
         raise ValueError(f"weight must be 'imports' or 'calls'; got {weight!r}")
 
 
