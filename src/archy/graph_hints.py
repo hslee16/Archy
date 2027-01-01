@@ -10,6 +10,7 @@ archy:mirrored-by hint_unresolved -> archy.affected, archy.graph, archy.mcp_runs
 from __future__ import annotations
 
 import difflib
+import os
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
@@ -153,7 +154,9 @@ def _file_hint(raw_ref: str, base: Path | None, index: _FileIndex) -> Unresolved
         return None
     anchored = typed if base is None or typed.is_absolute() else base / typed
     try:
-        rel = PurePosixPath(anchored.resolve().relative_to(index.root).as_posix())
+        # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+        real = Path(os.path.realpath(anchored))
+        rel = PurePosixPath(real.relative_to(index.root).as_posix())
     except ValueError:
         return None
     parts = _module_parts(rel)
