@@ -245,6 +245,22 @@ def _diff_at_ref(
     return _with_strict(compared, target=None, label=since)
 
 
+def _require_strict_baseline(path: Path, baseline: str | None, target: Path) -> None:
+    """Raise unless `target` is a file a strict gate may read."""
+    suggested = path / "archy-baseline.json"
+    if baseline is None:
+        # Same rule as the CLI: `.archy/baseline.json` is what archy_snapshot
+        # overwrites, so a strict gate reading it could be grandfathered by the
+        # very call the agent is told to make at the start of a task.
+        raise ValueError(
+            "strict=True needs `baseline`: a committed file such as "
+            f"archy-baseline.json, created with `{create_baseline_command(path, suggested)}`. "
+            "It never reads .archy/baseline.json, which archy_snapshot overwrites."
+        )
+    if problem := strict_baseline_problem(path, target, suggested=suggested):
+        raise ValueError(problem)
+
+
 def _baseline_file(
     path: Path, baseline: str | None, strict: bool
 ) -> tuple[Snapshot, Path] | DiffErrorPayload:
@@ -252,21 +268,9 @@ def _baseline_file(
 
     Raises ValueError when the arguments themselves are wrong (#1960).
     """
-    if strict and baseline is None:
-        # Same rule as the CLI: `.archy/baseline.json` is what archy_snapshot
-        # overwrites, so a strict gate reading it could be grandfathered by the
-        # very call the agent is told to make at the start of a task.
-        create = create_baseline_command(path, path / "archy-baseline.json")
-        raise ValueError(
-            "strict=True needs `baseline`: a committed file such as "
-            f"archy-baseline.json, created with `{create}`. It never reads "
-            ".archy/baseline.json, which archy_snapshot overwrites."
-        )
     target = default_baseline_path(path) if baseline is None else path / baseline
-    if strict and (
-        problem := strict_baseline_problem(path, target, suggested=path / "archy-baseline.json")
-    ):
-        raise ValueError(problem)
+    if strict:
+        _require_strict_baseline(path, baseline, target)
     try:
         snapshot = read_snapshot(target)
     except ValueError as exc:
