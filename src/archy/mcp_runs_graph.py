@@ -18,7 +18,14 @@ from pydantic import BaseModel, ConfigDict
 from archy.affected import Affected, find_affected
 from archy.affected_since import changed_since, trust_git_deletions
 from archy.affected_workspace import with_workspace_members
-from archy.argument_bounds import DIRECTIONS, FOCUS_DEPTH, MAX_NODES, TOP_N, require_one_of
+from archy.argument_bounds import (
+    AFFECTED_DEPTH,
+    DIRECTIONS,
+    FOCUS_DEPTH,
+    MAX_NODES,
+    TOP_N,
+    require_one_of,
+)
 from archy.coupling import (
     DEFAULT_MIN_CONFIDENCE,
     DEFAULT_MIN_SUPPORT,
@@ -654,7 +661,7 @@ def archy_impact(
 ) -> Impact | Affected:
     root = _project_dir(path)
     validate_impact_mode(mode)
-    require_alias_bound("focus_depth", focus_depth, 1)
+    require_alias_bound("focus_depth", focus_depth, int(AFFECTED_DEPTH.low))
     unread = focus_depth is not None and mode != "affected"
     refuse_unused({"focus_depth": unread}, needs="mode='affected'")
     depth = take_alias(("depth", "focus_depth"), depth, focus_depth, None)
@@ -697,7 +704,7 @@ def archy_graph(
     include_names: IncludeNames = False,
     focus_depth: FocusDepthAlias = None,
 ) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
-    require_alias_bound("focus_depth", focus_depth, 0)
+    require_alias_bound("focus_depth", focus_depth, int(FOCUS_DEPTH.low))
     unread = focus_depth not in (None, 2) and not focus
     refuse_unused({"focus_depth": unread}, needs="focus=[...]")
     depth = take_alias(("depth", "focus_depth"), depth, focus_depth, 2)
@@ -739,7 +746,7 @@ def archy_dsm(
     if baseline is not None:
         _inside_project(root, baseline, "baseline")
     baseline_path = take_alias(("baseline_path", "baseline"), baseline_path, baseline, None)
-    require_alias_bound("depth", depth, 0)
+    require_alias_bound("depth", depth, int(FOCUS_DEPTH.low))
     refuse_unused({"depth": depth not in (None, 1) and focus is None}, needs="focus=<module>")
     focus_depth = take_alias(("focus_depth", "depth"), focus_depth, depth, 1)
     if baseline_path is not None:
