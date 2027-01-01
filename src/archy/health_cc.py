@@ -11,8 +11,7 @@ archy:mirrored-by is_elif -> archy.health, archy.health_bumps
 from __future__ import annotations
 
 import ast
-
-from archy.health_walk import module_functions
+from collections.abc import Collection
 
 _MIN_FUNCTIONS = 7
 _LOOPS_AND_HANDLERS = (
@@ -44,13 +43,12 @@ def cs_cyclomatic(fn: ast.AST) -> int:
     return total
 
 
-def mean_complexity(tree: ast.Module) -> float | None:
-    """The mean `cs_cyclomatic` over the functions `cs` measures in the module.
+def mean_complexity(counts: Collection[int]) -> float | None:
+    """The mean of the `cs_cyclomatic` counts of the functions `cs` measures in a module.
 
     None with fewer than 7 of them, where `cs` reports no Overall Code Complexity
     whatever the mean (#1339).
     """
-    counts = [cs_cyclomatic(fn) for _, fn, _ in module_functions(tree)]
     return sum(counts) / len(counts) if len(counts) >= _MIN_FUNCTIONS else None
 
 

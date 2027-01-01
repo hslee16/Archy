@@ -1,7 +1,7 @@
 """The functions of a module that `archy health` and `archy hotspots` measure (#1243).
 
 archy:owns        module_functions
-archy:mirrored-by module_functions -> archy.health, archy.health_cc, archy.hotspots
+archy:mirrored-by module_functions -> archy.health, archy.hotspots
 """
 
 from __future__ import annotations
