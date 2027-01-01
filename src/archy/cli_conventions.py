@@ -324,6 +324,7 @@ def _brief_payload(briefing: _Briefing, *, top_n: int) -> dict:
     coverage, contracts = briefing.coverage, briefing.contracts
     return {
         "conventions": _conventions_to_dict(briefing.report, top_n=top_n),
+        "unparsed_files": [miss.path for miss in briefing.report.unparsed_modules],
         "coverage": _coverage_to_json(coverage) if coverage is not None else None,
         "coverage_error": briefing.coverage_error,
         "contracts": (_contracts_outcome_to_dict(contracts) if contracts is not None else None),

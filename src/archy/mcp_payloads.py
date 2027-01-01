@@ -243,6 +243,7 @@ class BriefPayload(BaseModel):
     # brief never runs the direct pass (#343).
     transitive_checked: bool = False
     transitive_unverified_reason: str | None = None
+    unparsed_files: tuple[str, ...] = ()
 
 
 class BriefLayer(BaseModel):
@@ -445,6 +446,7 @@ class GraphPayload(BaseModel):
 
     root: str | None
     parse_errors: tuple[str, ...]
+    unparsed_files: tuple[str, ...] = ()
     nodes: tuple[GraphNode, ...]
     edges: tuple[GraphEdge, ...]
     unresolved: tuple[str, ...] = ()
@@ -457,6 +459,7 @@ class GraphTooLargePayload(BaseModel):
     error: str
     node_count: int
     max_nodes: int
+    unparsed_files: tuple[str, ...] = ()
 
 
 class GraphSummaryEntry(BaseModel):
@@ -476,6 +479,7 @@ class GraphSummaryPayload(BaseModel):
     internal_edge_count: int
     external_edge_count: int
     parse_errors: tuple[str, ...]
+    unparsed_files: tuple[str, ...] = ()
     top_fan_in: tuple[GraphSummaryEntry, ...]
     top_fan_out: tuple[GraphSummaryEntry, ...]
     top_pagerank: tuple[GraphSummaryEntry, ...]
@@ -536,6 +540,7 @@ class WhatToRefactorPayload(BaseModel):
     shallow_history: bool = False
     function_file: str | None = None
     functions: tuple[FunctionHotspot, ...] = ()
+    unparsed_files: tuple[str, ...] = ()
 
 
 class DSMErrorPayload(BaseModel):
@@ -607,6 +612,7 @@ class DuplicatesPayload(BaseModel):
     # The near-miss pass stopped at its budget: the near-miss tier is incomplete.
     near_truncated: bool = False
     note: str | None
+    unparsed_files: tuple[str, ...] = ()
 
 
 class HealthPayload(HealthReport):

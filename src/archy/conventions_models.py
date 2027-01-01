@@ -412,6 +412,12 @@ class ModuleView(BaseModel):
     # Directories the scan could not list (#1253): a module inside one is not in any list.
     unreadable_dirs: tuple[str, ...] = ()
 
+    @computed_field
+    @property
+    def unparsed_files(self) -> tuple[str, ...]:
+        """The paths in `unparsed_modules`, under the name other tools use (#1966)."""
+        return tuple(miss.path for miss in self.unparsed_modules)
+
 
 class ModulePartition(BaseModel):
     """What was censused and what was set aside, with the reason.
@@ -467,6 +473,12 @@ class ConventionsReport(BaseModel):
     def gate_codes(self) -> tuple[int, ...]:
         """The literal exit statuses this project fails findings with."""
         return tuple(sorted({g.code for g in self.gates if g.code is not None}))
+
+    @computed_field
+    @property
+    def unparsed_files(self) -> tuple[str, ...]:
+        """The paths in `unparsed_modules`, under the name other tools use (#1966)."""
+        return tuple(miss.path for miss in self.unparsed_modules)
 
 
 class RankedConventions(ConventionsReport):
