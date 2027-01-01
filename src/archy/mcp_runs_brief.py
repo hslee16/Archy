@@ -193,9 +193,10 @@ def archy_brief(
     contracts: Contracts = False,
     include_tests: IncludeTests = False,
 ) -> BriefPayload:
-    return run_brief(
+    brief = run_brief(
         _project_dir(path), top_n=top_n, with_contracts=contracts, include_tests=include_tests
     )
+    return brief.model_copy(update={"conventions": brief.conventions.bounded()})
 
 
 def archy_conventions(
@@ -206,7 +207,7 @@ def archy_conventions(
 ) -> RankedConventions:
     return run_conventions(
         _project_dir(path), min_family=min_family, include_tests=include_tests, top_n=top_n
-    )
+    ).bounded()
 
 
 def archy_module_view(

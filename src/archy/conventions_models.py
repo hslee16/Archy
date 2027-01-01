@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 # A CamelCase name splits into an acronym run (`DSM`, `MCP`) or a single
 # capitalized word. The trailing element is the family: `DSMDiff` -> `Diff`,
@@ -50,6 +50,16 @@ class NamingFamily(BaseModel):
     home_count: int
     modules: tuple[str, ...]
     examples: tuple[str, ...]
+    # `len(modules)` before `shortened` cut it.
+    uncut: int | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def modules_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut - len(self.modules)
+
+    def shortened(self, keep: int) -> NamingFamily:
+        return self.model_copy(update={"modules": self.modules[:keep], "uncut": len(self.modules)})
 
     # `computed_field`, not a plain property: these payloads go over the MCP
     # wire via `model_dump()`, which silently drops properties. A consumer
@@ -77,17 +87,32 @@ class NamingHome(BaseModel):
 
     module: str
     families: tuple[NamingFamily, ...]
+    # (total, family_count) before `shortened` cut the families.
+    uncut: tuple[int, int] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def families_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[1] - len(self.families)
+
+    def shortened(self, keep: int, rows: int) -> NamingHome:
+        return self.model_copy(
+            update={
+                "families": tuple(f.shortened(keep) for f in self.families[:rows]),
+                "uncut": (self.total, self.family_count),
+            }
+        )
 
     @computed_field
     @property
     def total(self) -> int:
         """Classes across every family this module hosts."""
-        return sum(f.count for f in self.families)
+        return sum(f.count for f in self.families) if self.uncut is None else self.uncut[0]
 
     @computed_field
     @property
     def family_count(self) -> int:
-        return len(self.families)
+        return len(self.families) if self.uncut is None else self.uncut[1]
 
 
 class SurfaceFamily(BaseModel):
@@ -112,11 +137,23 @@ class SurfaceFamily(BaseModel):
     stem: str
     module: str
     surfaces: tuple[str, ...]
+    # `len(surfaces)` before `shortened` cut it.
+    uncut: int | None = Field(default=None, exclude=True)
 
     @computed_field
     @property
     def surface_count(self) -> int:
-        return len(self.surfaces)
+        return len(self.surfaces) if self.uncut is None else self.uncut
+
+    @computed_field
+    @property
+    def surfaces_omitted(self) -> int:
+        return self.surface_count - len(self.surfaces)
+
+    def shortened(self, keep: int) -> SurfaceFamily:
+        return self.model_copy(
+            update={"surfaces": self.surfaces[:keep], "uncut": self.surface_count}
+        )
 
 
 class Gate(BaseModel):
@@ -207,6 +244,27 @@ class ModelCensus(BaseModel):
     config_flags: tuple[tuple[str, int], ...]
     tuple_fields: int
     list_fields: int
+    # (base_counts, config_flags) before `shortened` cut them.
+    uncut: tuple[int, int] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def base_counts_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[0] - len(self.base_counts)
+
+    @computed_field
+    @property
+    def config_flags_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[1] - len(self.config_flags)
+
+    def shortened(self, keep: int) -> ModelCensus:
+        return self.model_copy(
+            update={
+                "base_counts": self.base_counts[:keep],
+                "config_flags": self.config_flags[:keep],
+                "uncut": (len(self.base_counts), len(self.config_flags)),
+            }
+        )
 
     @computed_field
     @property
@@ -241,6 +299,27 @@ class SharedConstant(BaseModel):
     setters: int
     values: tuple[str, ...]
     distribution: tuple[tuple[str, int], ...]
+    # (values, distribution) before `shortened` cut them.
+    uncut: tuple[int, int] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def values_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[0] - len(self.values)
+
+    @computed_field
+    @property
+    def distribution_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[1] - len(self.distribution)
+
+    def shortened(self, keep: int) -> SharedConstant:
+        return self.model_copy(
+            update={
+                "values": self.values[:keep],
+                "distribution": self.distribution[:keep],
+                "uncut": (len(self.values), len(self.distribution)),
+            }
+        )
 
 
 class BaseFamily(BaseModel):
@@ -262,6 +341,38 @@ class BaseFamily(BaseModel):
     members: tuple[str, ...]
     suffixes: tuple[str, ...]
     shared_constants: tuple[SharedConstant, ...] = ()
+    # (members, suffixes, shared_constants, suffix_agreement) before `shortened`.
+    uncut: tuple[int, int, int, float] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def members_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[0] - len(self.members)
+
+    @computed_field
+    @property
+    def suffixes_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[1] - len(self.suffixes)
+
+    @computed_field
+    @property
+    def shared_constants_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[2] - len(self.shared_constants)
+
+    def shortened(self, keep: int, rows: int) -> BaseFamily:
+        return self.model_copy(
+            update={
+                "members": self.members[:keep],
+                "suffixes": self.suffixes[:keep],
+                "shared_constants": tuple(c.shortened(keep) for c in self.shared_constants[:rows]),
+                "uncut": (
+                    len(self.members),
+                    len(self.suffixes),
+                    len(self.shared_constants),
+                    self.suffix_agreement,
+                ),
+            }
+        )
 
     @computed_field
     @property
@@ -273,6 +384,8 @@ class BaseFamily(BaseModel):
     def suffix_agreement(self) -> float:
         """Share of members carrying the family's most common suffix. Low
         agreement is the signal that the base, not the name, is the rule."""
+        if self.uncut is not None:
+            return self.uncut[3]
         if not self.members:
             return 0.0
         return Counter(camel_suffix(m) for m in self.members).most_common(1)[0][1] / len(
@@ -285,6 +398,9 @@ class BaseFamily(BaseModel):
 # codes), and a few are enough to see the shape. `archy_conventions` returns them
 # all. Shared so the summaries cannot drift apart (#614).
 REGISTRY_LITERAL_NAMES_SHOWN = 6
+# The fewest entries a list inside a row keeps over MCP (#1970).
+ROW_NAMES_SHOWN = 10
+ROW_ROWS_SHOWN = 3
 
 
 class RegistryEntry(BaseModel):
@@ -325,6 +441,16 @@ class ExportGap(BaseModel):
     exported: int
     defined: int
     missing: tuple[str, ...]
+    # `len(missing)` before `shortened` cut it.
+    uncut: int | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def missing_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut - len(self.missing)
+
+    def shortened(self, keep: int) -> ExportGap:
+        return self.model_copy(update={"missing": self.missing[:keep], "uncut": len(self.missing)})
 
 
 class DocGap(BaseModel):
@@ -351,6 +477,16 @@ class DocGap(BaseModel):
     documented: int
     defined: int
     missing: tuple[str, ...]
+    # `len(missing)` before `shortened` cut it.
+    uncut: int | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def missing_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut - len(self.missing)
+
+    def shortened(self, keep: int) -> DocGap:
+        return self.model_copy(update={"missing": self.missing[:keep], "uncut": len(self.missing)})
 
 
 class UnparsedModule(BaseModel):
@@ -492,6 +628,46 @@ class RankedConventions(ConventionsReport):
 
     top_n: int
     totals: dict[str, int]
+    # Every gate, once `bounded` cut `gates`: the two summaries below cover all.
+    uncut_gates: tuple[Gate, ...] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def gate_modules(self) -> tuple[str, ...]:
+        """Modules that fail the build on a finding, counting gates not listed."""
+        return tuple(sorted({g.module for g in self._every_gate()}))
+
+    @computed_field
+    @property
+    def gate_codes(self) -> tuple[int, ...]:
+        """The literal exit statuses of every gate, counting gates not listed."""
+        return tuple(sorted({g.code for g in self._every_gate() if g.code is not None}))
+
+    def _every_gate(self) -> tuple[Gate, ...]:
+        return self.gates if self.uncut_gates is None else self.uncut_gates
+
+    def bounded(self) -> RankedConventions:
+        """The MCP answer (#1970): every list cut, each saying what it left out.
+
+        A list inside a row keeps `max(ROW_NAMES_SHOWN, top_n)` entries, so a
+        larger `top_n` reaches all of them. `totals` covers the cut sections.
+        """
+        keep = max(ROW_NAMES_SHOWN, self.top_n)
+        # Rows inside a row, each with names of its own, so far fewer of them.
+        rows = max(ROW_ROWS_SHOWN, self.top_n // 4)
+        return self.model_copy(
+            update={
+                "naming": tuple(home.shortened(keep, rows) for home in self.naming),
+                "surfaces": tuple(s.shortened(keep) for s in self.surfaces),
+                "models": self.models.shortened(keep),
+                "bases": tuple(b.shortened(keep, rows) for b in self.bases),
+                "gates": self.gates[: self.top_n],
+                "errors": self.errors[: self.top_n],
+                "export_gaps": tuple(g.shortened(keep) for g in self.export_gaps[: self.top_n]),
+                "doc_gaps": tuple(g.shortened(keep) for g in self.doc_gaps[: self.top_n]),
+                "uncut_gates": self.gates,
+            }
+        )
 
 
 def ranked(
