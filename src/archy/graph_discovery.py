@@ -31,6 +31,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from archy.graph_flat_names import rename_colliding_outsiders
 from archy.graph_models import (
     _EXTENSION_SUFFIXES_BY_LENGTH,
     DEFAULT_IGNORED_DIRS,
@@ -420,7 +421,7 @@ def _discover(
     # fallback name that equals a real module is reported by
     # `_raise_on_qualname_collision` below rather than replacing it (#529, #531).
     modules.extend(_fallback_test_modules(outside, root))
-    modules = _rename_colliding_outsiders(modules, root.resolve())
+    modules = rename_colliding_outsiders(modules, root.resolve())
 
     _raise_on_qualname_collision(modules, root)
     modules = _fold_file_links(modules)
@@ -456,91 +457,6 @@ def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
     return [
         _module_at(qualname, py_file, root) for py_file, qualname in named if qualname is not None
     ]
-
-
-def _rename_colliding_outsiders(modules: list[Module], resolved_root: Path) -> list[Module]:
-    """Give same-named files outside every package their scan-root-relative names (#1932).
-
-    archy invents these names (`tests.test_core` in each member of a flat-layout
-    workspace). A member with a clash has its whole `tests` tree renamed, clashing or
-    not, so that the files there still find each other. A name shared with a file inside
-    a package is left for the refusal (#531). A tree with no clash keeps its names, so
-    they can change when a second member joins the scan.
-    """
-    by_name: dict[str, set[Path]] = {}
-    for m in modules:
-        by_name.setdefault(m.qualname, set()).add(m.path)
-    invented = {
-        name
-        for name, paths in by_name.items()
-        if len(paths) > 1
-        and all(p.is_relative_to(resolved_root) for p in paths)
-        and not any(_is_in_a_package(p, resolved_root) for p in paths)
-    }
-    if not invented:
-        return modules
-    clashing = {_tests_tree(m.path, resolved_root) for m in modules if m.qualname in invented}
-    clashing.discard(())
-    renamed = []
-    for m in modules:
-        tree = _tests_tree(m.path, resolved_root)
-        if m.qualname not in invented and (
-            tree not in clashing or _is_in_a_package(m.path, resolved_root)
-        ):
-            renamed.append(m)
-            continue
-        name = ".".join(m.path.relative_to(resolved_root).with_suffix("").parts)
-        renamed.append(m.model_copy(update={"qualname": name}))
-    homes = _tests_homes(renamed, resolved_root)
-    return [_with_tests_home(m, homes, resolved_root) for m in renamed]
-
-
-def _tests_homes(modules: list[Module], resolved_root: Path) -> dict[tuple[str, ...], str]:
-    """Each folder with a package-less `tests` of its own, and the prefix those files carry.
-
-    That prefix is what `tests.x` written below the folder leaves off, whether the tree
-    was renamed or not.
-    """
-    homes = {}
-    for m in modules:
-        tree = _tests_tree(m.path, resolved_root)
-        parts = m.qualname.split(".")
-        if tree and "tests" in parts and not _is_in_a_package(m.path, resolved_root):
-            homes[tree[:-1]] = ".".join(parts[: parts.index("tests")])
-    return homes
-
-
-def _with_tests_home(m: Module, homes: dict[tuple[str, ...], str], resolved_root: Path) -> Module:
-    """`m` marked with the members it sits under, wherever in them, nearest first.
-
-    A `conftest.py` or `test_*.py` at a member's top writes `tests.x` too, and so does
-    a folder inside a member that has a `tests` of its own.
-    """
-    if not m.path.is_relative_to(resolved_root):
-        return m
-    folders = m.path.relative_to(resolved_root).parts[:-1]
-    above = tuple(
-        homes[folders[:end]] for end in range(len(folders), 0, -1) if folders[:end] in homes
-    )
-    return m.model_copy(update={"tests_homes": above}) if above else m
-
-
-def _tests_tree(path: Path, resolved_root: Path) -> tuple[str, ...]:
-    """The folders down to the first `tests` one that holds the file, if any does."""
-    if not path.is_relative_to(resolved_root):
-        return ()
-    folders = path.relative_to(resolved_root).parts[:-1]
-    return folders[: folders.index("tests") + 1] if "tests" in folders else ()
-
-
-def _is_in_a_package(path: Path, resolved_root: Path) -> bool:
-    """Whether an `__init__.py` sits beside the file or above it, up to the scan root."""
-    for directory in path.parents:
-        if (directory / "__init__.py").is_file():
-            return True
-        if directory == resolved_root:
-            return False
-    return False
 
 
 class _ScanSpec(BaseModel):
