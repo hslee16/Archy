@@ -30,6 +30,7 @@ from __future__ import annotations
 import hashlib
 from collections import Counter
 from collections.abc import Iterator
+from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 from tree_sitter import Node, Parser, Query, QueryCursor, TreeCursor
@@ -112,15 +113,29 @@ def _walk_function_defs(root, source: bytes, visit) -> None:
     cannot blow the recursion limit (#650).
     """
     found = QueryCursor(_DEFINITIONS).captures(root).get("d", [])
-    # The definitions around the current one: where each ends, and its scope.
-    open_: list[tuple[int, tuple[str, ...]]] = []
+    # The definitions around the current one.
+    open_: list[_Definition] = []
     for node in sorted(found, key=lambda n: (n.start_byte, -n.end_byte)):
-        while open_ and node.start_byte >= open_[-1][0]:
+        while open_ and node.start_byte >= open_[-1].end:
             open_.pop()
-        scope = open_[-1][1] if open_ else ()
+        if open_ and not open_[-1].holds(node):
+            continue
+        scope = open_[-1].scope if open_ else ()
         if node.type == "function_definition":
             visit(node, scope)
-        open_.append((node.end_byte, (*scope, _name_of(node, source))))
+        body = node.child_by_field_name("body")
+        open_.append(_Definition(node.end_byte, body, (*scope, _name_of(node, source))))
+
+
+class _Definition(NamedTuple):
+    end: int
+    body: Node | None
+    scope: tuple[str, ...]  # of what the body defines
+
+    def holds(self, node: Node) -> bool:
+        """True when `node` is in the body. Broken source can put one outside it."""
+        body = self.body
+        return body is not None and body.start_byte <= node.start_byte < body.end_byte
 
 
 # Leaf/literal node types folded to a single placeholder token so that two
