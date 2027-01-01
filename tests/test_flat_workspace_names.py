@@ -122,6 +122,18 @@ def test_simulate_moves_a_members_helper_cleanly(tmp_path: Path):
     }
 
 
+def test_a_folder_with_its_own_tests_still_reaches_the_members(tmp_path: Path):
+    files = _importing_member("alpha") | _importing_member("beta")
+    files["packages/alpha/examples/tests/test_example.py"] = ""
+    files["packages/alpha/examples/tests/test_use.py"] = "from tests.helpers import make\n"
+    _write(tmp_path, files)
+
+    graph = build_graph(tmp_path)
+
+    (test_use,) = (name for name in graph if name.endswith("test_use"))
+    assert set(graph.successors(test_use)) == {"packages.alpha.tests.helpers"}
+
+
 def test_a_nested_folder_is_part_of_the_members_tree(tmp_path: Path):
     files = _importing_member("alpha") | _importing_member("beta")
     files["packages/alpha/tests/unit/test_deep.py"] = "from tests.helpers import make\n"

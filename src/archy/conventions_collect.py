@@ -470,16 +470,16 @@ def _collect_all(
             assert miss is not None
             skipped.append(miss)
         else:
-            if module.tests_home:
-                _read_own_tests(collected, module.tests_home, names)
+            if module.tests_homes:
+                _read_own_tests(collected, module.tests_homes, names)
             facts.append(collected)
     return facts, skipped
 
 
-def _read_own_tests(facts: _ModuleFacts, home: str, names: set[str]) -> None:
+def _read_own_tests(facts: _ModuleFacts, homes: tuple[str, ...], names: set[str]) -> None:
     """The graph's reading of `tests.x` in a renamed member tree, so the two agree."""
-    facts.imported_modules = {_in_tests_home(m, home, names) for m in facts.imported_modules}
+    facts.imported_modules = {_in_tests_home(m, homes, names) for m in facts.imported_modules}
     facts.import_froms = [
-        (base if relative else _in_tests_home(base, home, names), imported, relative)
+        (base if relative else _in_tests_home(base, homes, names), imported, relative)
         for base, imported, relative in facts.import_froms
     ]

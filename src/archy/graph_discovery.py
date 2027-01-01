@@ -511,17 +511,18 @@ def _tests_homes(modules: list[Module], resolved_root: Path) -> dict[tuple[str, 
 
 
 def _with_tests_home(m: Module, homes: dict[tuple[str, ...], str], resolved_root: Path) -> Module:
-    """`m` marked with the nearest member it sits under, wherever in it.
+    """`m` marked with the members it sits under, wherever in them, nearest first.
 
-    A `conftest.py` or `test_*.py` at a member's top writes `tests.x` too.
+    A `conftest.py` or `test_*.py` at a member's top writes `tests.x` too, and so does
+    a folder inside a member that has a `tests` of its own.
     """
     if not m.path.is_relative_to(resolved_root):
         return m
     folders = m.path.relative_to(resolved_root).parts[:-1]
-    for end in range(len(folders), 0, -1):
-        if folders[:end] in homes:
-            return m.model_copy(update={"tests_home": homes[folders[:end]]})
-    return m
+    above = tuple(
+        homes[folders[:end]] for end in range(len(folders), 0, -1) if folders[:end] in homes
+    )
+    return m.model_copy(update={"tests_homes": above}) if above else m
 
 
 def _tests_tree(path: Path, resolved_root: Path) -> tuple[str, ...]:

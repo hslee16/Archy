@@ -158,7 +158,7 @@ def _with_own_tests(
     modules: list[Module], parse_results: dict[str, ParseResult], names: set[str]
 ) -> dict[str, ParseResult]:
     """Read `tests.x` in a renamed member as that member's own `tests.x` (#1932)."""
-    members = [m for m in modules if m.tests_home]
+    members = [m for m in modules if m.tests_homes]
     if not members:
         return parse_results
     own = dict(parse_results)
@@ -166,15 +166,15 @@ def _with_own_tests(
         result = parse_results[m.qualname]
         own[m.qualname] = result.model_copy(
             update={
-                field: tuple(_in_home(ref, m.tests_home, names) for ref in getattr(result, field))
+                field: tuple(_in_home(ref, m.tests_homes, names) for ref in getattr(result, field))
                 for field in ("imports", "dynamic_imports")
             }
         )
     return own
 
 
-def _in_home(ref: ImportRef, home: str, names: set[str]) -> ImportRef:
-    own = _in_tests_home(ref.module, home, names)
+def _in_home(ref: ImportRef, homes: tuple[str, ...], names: set[str]) -> ImportRef:
+    own = _in_tests_home(ref.module, homes, names)
     return ref if own == ref.module else ref.model_copy(update={"module": own})
 
 

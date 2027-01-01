@@ -568,17 +568,19 @@ def _src_layout_base(module: str, internal_qualnames: set[str] | frozenset[str])
     return f"src.{module}" if f"src.{top}" in internal_qualnames else module
 
 
-def _in_tests_home(written: str, home: str, names: set[str]) -> str:
-    """`written` as a file of a renamed member `tests` tree means it (#1932).
+def _in_tests_home(written: str, homes: tuple[str, ...], names: set[str]) -> str:
+    """`written` as a file below renamed `tests` trees means it (#1932).
 
-    `tests.x` there is the member's own when `home` holds that, as a module or as the
-    folder of some; otherwise it is left as written, for a `tests/` at the root.
+    `tests.x` there belongs to the nearest of `homes` that holds it, as a module or as
+    the folder of some; held by none, it is left as written, for a `tests/` at the root.
     """
-    own = f"{home}.{written}"
-    if not home or written.split(".", 1)[0] != "tests":
+    if written.split(".", 1)[0] != "tests":
         return written
-    held = own in names or any(name.startswith(f"{own}.") for name in names)
-    return own if held else written
+    for home in homes:
+        own = f"{home}.{written}" if home else written
+        if own in names or any(name.startswith(f"{own}.") for name in names):
+            return own
+    return written
 
 
 def _absolute_import(

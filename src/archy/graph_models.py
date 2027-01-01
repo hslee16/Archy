@@ -153,9 +153,9 @@ class Module(BaseModel):
     aliases: tuple[str, ...] = ()
     # Why its source is never read (not a regular file, outside the scan, too large), else None.
     skipped: str | None = None
-    # Set on every file of a workspace member whose `tests` tree was renamed (#1932):
-    # the member's dotted path. By `tests.x` such a file means its member's own.
-    tests_home: str = ""
+    # Set when a workspace had `tests` names to tell apart (#1932): the prefixes of the
+    # members this file sits in, nearest first. `tests.x` in it means the first that has it.
+    tests_homes: tuple[str, ...] = ()
 
 
 def internal_module_count(graph: nx.DiGraph) -> int:
