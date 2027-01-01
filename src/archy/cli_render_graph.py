@@ -230,6 +230,7 @@ def _impact_to_dict(result: Impact) -> dict:
             for c in result.chains
         ],
         "chains_omitted": result.chains_omitted,
+        "impacted_omitted": result.impacted_omitted,
         "opaque_sites": [site.model_dump() for site in result.opaque_sites],
         "opaque_sites_omitted": result.opaque_sites_omitted,
         "opaque_sites_outside": [site.model_dump() for site in result.opaque_sites_outside],
