@@ -28,7 +28,7 @@ inputs:
     required: false
     default: "0.02"
   record:
-    description: For "score", also append the result to .archy/history.jsonl. For "history", record this commit's score on the history branch (run it on merges to the default branch only; a pull request never records).
+    description: For "score", also append the result to .archy/history.jsonl unless the strict gate fails. For "history", record this commit's score on the history branch (run it on merges to the default branch only; a pull request never records).
     required: false
     default: "false"
   compare-to:

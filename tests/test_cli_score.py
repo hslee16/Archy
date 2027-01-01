@@ -355,6 +355,19 @@ def test_the_same_tree_twice_reads_as_no_change(tmp_path: Path):
     assert "improved" not in result.output
 
 
+def test_failed_strict_record_json_says_why_nothing_was_written(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    _seed_history(project, overall=0.95)
+    args = ["score", str(project), "--strict", "--strict-tolerance", "0.0", "--record"]
+
+    failed = CliRunner().invoke(main, [*args, "--format", "json"])
+    recorded = CliRunner().invoke(main, ["score", str(project), "--record", "--format", "json"])
+
+    assert failed.exit_code == 1
+    assert json.loads(failed.output)["record_skipped"] == "the strict gate failed"
+    assert json.loads(recorded.output)["record_skipped"] is None
+
+
 def test_score_strict_json_includes_gate_block(tmp_path: Path):
     project = _make_acyclic_project(tmp_path)
     runner = CliRunner()
