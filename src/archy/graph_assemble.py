@@ -141,7 +141,9 @@ def assemble_from_inputs(
         ScanCaveats(
             unreadable_dirs=inputs.unreadable_dirs,
             unparsed_files=unparsed_files,
-            namespace_gaps=find_namespace_gaps(graph, (inputs.resolved_root, inputs.package_dirs)),
+            namespace_gaps=find_namespace_gaps(
+                graph, parse_results, (inputs.resolved_root, inputs.package_dirs)
+            ),
         ),
     )
     return graph
