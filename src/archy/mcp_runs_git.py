@@ -23,6 +23,7 @@ from archy.gitlog import (
     resolve_repo_root,
     since_window_empty,
 )
+from archy.graph_assemble import unparsed_files
 from archy.hotspots import compute_function_hotspots
 from archy.mcp_params import (
     CloneCoChange,
@@ -68,6 +69,7 @@ from archy.refactor_notes import (
     function_hotspots_since_refusal,
     with_shallow_note,
 )
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
     graph_kwargs,
     resolve_max_modules,
@@ -130,6 +132,7 @@ def run_duplicates(
     return DuplicatesPayload(
         min_nodes=min_nodes,
         modules_scanned=len(modules),
+        unparsed_files=unparsed_files(modules, results, path.resolve()),
         total=len(dups),
         exact_total=sum(1 for g in dups if g.exact),
         variant_total=len(variants),
@@ -290,6 +293,7 @@ def run_what_to_refactor_next(
         min_risk=min_risk,
         git_available=git_available,
         modules_scanned=graph.number_of_nodes(),
+        unparsed_files=scan_caveats(graph).unparsed_files,
         total=len(rows),
         shown=len(entries),
         priorities=entries,

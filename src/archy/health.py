@@ -147,6 +147,12 @@ class HealthReport(BaseModel):
 
     @computed_field
     @property
+    def unparsed_files(self) -> tuple[str, ...]:
+        """The paths in `skipped`, under the name every other tool uses (#1966)."""
+        return tuple(file.path for file in self.skipped)
+
+    @computed_field
+    @property
     def code_lines(self) -> int:
         return sum(f.code_lines for f in self.files)
 

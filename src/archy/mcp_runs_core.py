@@ -1,6 +1,7 @@
 """The warm-index plumbing every MCP tool shares: managers, graph loading, argument checks.
 
-archy:owns        refuse_unused, resolve_against, score_components, validate_impact_mode
+archy:owns        refuse_unused, require_alias_bound, resolve_against,
+                  score_components, take_alias, validate_impact_mode
 archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
                   _load_graph -> archy.mcp_runs, archy.mcp_runs_check,
                   archy.mcp_runs_git, archy.mcp_runs_graph,
@@ -13,6 +14,7 @@ archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
                   archy.mcp_runs_git, archy.mcp_runs_graph,
                   resolve_against -> archy.mcp_runs, archy.mcp_runs_graph,
                   score_components -> archy.mcp_runs_check, archy.mcp_runs_diff,
+                  take_alias -> archy.mcp_runs_diff, archy.mcp_runs_graph,
                   validate_impact_mode -> archy.mcp_runs, archy.mcp_runs_graph
 """
 
@@ -447,3 +449,19 @@ def refuse_unused(changed: Mapping[str, bool], *, needs: str) -> None:
     for name, is_set in changed.items():
         if is_set:
             raise ValueError(f"{name} needs {needs}; without it the argument is not read")
+
+
+def take_alias(names: tuple[str, str], value: _T, given: _T | None, default: _T) -> _T:
+    """The value of `names[0]`, which a caller may also pass as `names[1]` (#1966)."""
+    name, alias = names
+    if given is None:
+        return value
+    if value not in (default, given):
+        raise ValueError(f"{alias} is another name for {name}; pass one of them")
+    return given
+
+
+def require_alias_bound(alias: str, given: int | None, low: int) -> None:
+    """Refuse an aliased number under its bound, naming what the caller passed."""
+    if given is not None and given < low:
+        raise ValueError(f"{alias} must be >= {low}; got {given}")

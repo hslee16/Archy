@@ -253,6 +253,8 @@ CASES: list[Case] = [
                 "contracts.unverified_reason",
                 "conventions.errors",
                 "conventions.unparsed_modules",
+                "unparsed_files",
+                "conventions.unparsed_files",
                 "coverage_error",
                 "transitive_unverified_reason",
             }
@@ -293,7 +295,7 @@ CASES: list[Case] = [
         tool="archy_health",
         args={"files": ["pkg/core/engine.py"], "since": "HEAD~3", "churn": True},
         project="history",
-        hollow=frozenset({"loosened", "skipped", "unreadable_dirs"}),
+        hollow=frozenset({"loosened", "skipped", "unparsed_files", "unreadable_dirs"}),
     ),
     Case(
         name="impact",

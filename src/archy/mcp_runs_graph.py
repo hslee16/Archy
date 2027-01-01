@@ -40,14 +40,18 @@ from archy.instability import compute_instability, without_self_imports
 from archy.mcp_params import (
     DIRECTIONS,
     AffectedDepth,
+    AffectedDepthAlias,
+    BaselinePathAlias,
     CellWeight,
     Depth,
+    DepthAlias,
     Direction,
     DsmBaseline,
     DsmFocus,
     Files,
     Focus,
     FocusDepth,
+    FocusDepthAlias,
     GraphInternalOnly,
     Grouping,
     ImpactCoChange,
@@ -80,7 +84,9 @@ from archy.mcp_runs_core import (
     _validate_response_format,
     _validate_weight,
     refuse_unused,
+    require_alias_bound,
     resolve_against,
+    take_alias,
     validate_impact_mode,
 )
 from archy.mcp_tools_common import _inside_project, _project_dir
@@ -88,6 +94,7 @@ from archy.path_kinds import is_test_path, project_relative_path
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
 from archy.run_all import refuse_outside_unless_run_all
+from archy.scan_caveats import record_scan_caveats, scan_caveats
 from archy.scan_config import resolve_run_all
 
 
@@ -370,6 +377,7 @@ def run_graph_summary(path: Path, *, top_n: int) -> GraphSummaryPayload:
         internal_edge_count=internal_view.number_of_edges(),
         external_edge_count=_external_edge_count(graph, internal_set),
         parse_errors=tuple(graph.graph.get("parse_errors", ())),
+        unparsed_files=scan_caveats(graph).unparsed_files,
         top_fan_in=_summary_entries(list(fan_in), top_n, metrics),
         top_fan_out=_summary_entries(list(fan_out), top_n, metrics),
         top_pagerank=_summary_entries(list(pr_sorted), top_n, metrics),
@@ -399,6 +407,7 @@ def run_graph_dump(
             ),
             node_count=node_count,
             max_nodes=max_nodes,
+            unparsed_files=scan_caveats(graph).unparsed_files,
         )
     return _graph_payload_from(graph, with_names=include_names)
 
@@ -579,6 +588,7 @@ def _carry_graph_meta(source, target) -> None:
     """Copy the two graph attributes a payload reads onto a subgraph built from `source`."""
     target.graph["root"] = source.graph.get("root")
     target.graph["parse_errors"] = source.graph.get("parse_errors", ())
+    record_scan_caveats(target, scan_caveats(source))
 
 
 def _graph_payload_from(
@@ -624,6 +634,7 @@ def _graph_payload_from(
     return GraphPayload(
         root=data["root"],
         parse_errors=tuple(data["parse_errors"]),
+        unparsed_files=scan_caveats(graph).unparsed_files,
         nodes=nodes,
         edges=edges,
         unresolved=unresolved,
@@ -640,9 +651,12 @@ def archy_impact(
     test_filter: TestFilter = None,
     co_change: ImpactCoChange = False,
     since: ImpactSince = None,
+    focus_depth: AffectedDepthAlias = None,
 ) -> Impact | Affected:
     root = _project_dir(path)
     validate_impact_mode(mode)
+    require_alias_bound("focus_depth", focus_depth, 1)
+    depth = take_alias(("depth", "focus_depth"), depth, focus_depth, None)
     require_mode_arguments(
         mode,
         {
@@ -676,7 +690,10 @@ def archy_graph(
     max_nodes: MaxNodes = 500,
     top_n: TopN = 20,
     include_names: IncludeNames = False,
+    focus_depth: FocusDepthAlias = None,
 ) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
+    require_alias_bound("focus_depth", focus_depth, 0)
+    depth = take_alias(("depth", "focus_depth"), depth, focus_depth, 2)
     return run_graph(
         _project_dir(path),
         response_format=response_format,
@@ -690,6 +707,15 @@ def archy_graph(
     )
 
 
+def _one_focus(focus: str | list[str] | None) -> str | None:
+    """`focus`, also taken as the one-item list `archy_graph` takes (#1966)."""
+    if not isinstance(focus, list):
+        return focus
+    if len(focus) != 1:
+        raise ValueError(f"focus takes one module here; got {len(focus)}")
+    return focus[0]
+
+
 def archy_dsm(
     path: ProjectPath,
     response_format: ResponseFormat = "summary",
@@ -699,8 +725,13 @@ def archy_dsm(
     focus_depth: FocusDepth = 1,
     package: Package = None,
     baseline_path: DsmBaseline = None,
+    baseline: BaselinePathAlias = None,
+    depth: DepthAlias = None,
 ) -> DSMSummary | DSM | DSMDiff | DSMTooLargePayload | DSMErrorPayload:
     root = _project_dir(path)
+    baseline_path = take_alias(("baseline_path", "baseline"), baseline_path, baseline, None)
+    require_alias_bound("depth", depth, 0)
+    focus_depth = take_alias(("focus_depth", "depth"), focus_depth, depth, 1)
     if baseline_path is not None:
         _inside_project(root, baseline_path, "baseline_path")
     return run_dsm(
@@ -708,7 +739,7 @@ def archy_dsm(
         response_format=response_format,
         group_by=group_by,
         weight=weight,
-        focus=focus,
+        focus=_one_focus(focus),
         focus_depth=focus_depth,
         package=package,
         baseline_path=baseline_path,

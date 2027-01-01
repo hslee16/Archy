@@ -41,7 +41,14 @@ from archy.diff_summary import (
 )
 from archy.gitlog import ArgumentRefusal, argument_message, require_commit
 from archy.layers_config import discover_config, load_config
-from archy.mcp_params import Baseline, DiffSince, ProjectPath, StrictDiff, StrictSmells
+from archy.mcp_params import (
+    Baseline,
+    BaselineAlias,
+    DiffSince,
+    ProjectPath,
+    StrictDiff,
+    StrictSmells,
+)
 from archy.mcp_payloads import (
     BriefLayer,
     DiffErrorPayload,
@@ -57,6 +64,7 @@ from archy.mcp_runs_core import (
     _load_scored_pair,
     _rank_desc,
     score_components,
+    take_alias,
 )
 from archy.mcp_tools_common import _inside_project, _project_dir
 from archy.risk import (
@@ -450,8 +458,10 @@ def archy_diff(
     strict: StrictDiff = False,
     since: DiffSince = None,
     strict_smells: StrictSmells = False,
+    baseline_path: BaselineAlias = None,
 ) -> DiffReport | DiffErrorPayload:
     root = _project_dir(path)
+    baseline = take_alias(("baseline", "baseline_path"), baseline, baseline_path, None)
     if baseline is not None:
         _inside_project(root, baseline, "baseline")
     report = run_diff(root, baseline=baseline, strict=strict, since=since)

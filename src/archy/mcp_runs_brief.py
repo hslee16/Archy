@@ -110,6 +110,7 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
     )
 
     return BriefPayload(
+        unparsed_files=tuple(miss.path for miss in report.unparsed_modules),
         conventions=ranked(report, top_n=top_n),
         coverage=coverage,
         coverage_error=coverage_error,

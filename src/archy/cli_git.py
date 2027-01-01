@@ -65,6 +65,7 @@ from archy.gitlog import (
     since_window_empty,
 )
 from archy.graph import parse_project
+from archy.graph_assemble import unparsed_files
 from archy.hotspots import compute_function_hotspots, compute_hotspots
 from archy.path_kinds import is_test_path, project_relative_path
 from archy.refactor import (
@@ -79,6 +80,7 @@ from archy.refactor_lens import (
     validate_since,
 )
 from archy.refactor_notes import function_hotspots_since_refusal
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import scan_args
 
 
@@ -476,13 +478,20 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
         opts.fmt,
         lambda: _truncation_marked(
             _duplicates_to_dict(
-                rows, top_n=opts.top_n, min_nodes=opts.min_nodes, modules_scanned=len(modules)
+                rows,
+                top_n=opts.top_n,
+                min_nodes=opts.min_nodes,
+                modules_scanned=len(modules),
+                unparsed=unparsed_files(modules, parse_results, path.resolve()),
             ),
             near_truncated,
         ),
         lambda: _text_with_truncation(
             _duplicates_to_text(
-                rows, top_n=opts.top_n, min_nodes=opts.min_nodes, modules_scanned=len(modules)
+                rows,
+                top_n=opts.top_n,
+                min_nodes=opts.min_nodes,
+                modules_scanned=len(modules),
             ),
             near_truncated,
         ),
@@ -561,6 +570,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     )
     rows = rows_for_lens(priorities, opts.lens)
     view = _RefactorView(
+        unparsed_files=scan_caveats(g).unparsed_files,
         top_n=opts.top_n,
         since=opts.since,
         min_risk=opts.min_risk,

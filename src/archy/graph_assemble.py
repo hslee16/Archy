@@ -9,7 +9,8 @@ archy:mirrored-by assemble_from_inputs -> archy.graph, archy.simulate_move,
                   archy.simulate_move, archy.watcher, graph_to_dict -> archy.cli_graph,
                   archy.graph, archy.mcp_runs_graph, bench.index_replay,
                   internal_module_count -> archy.cli_history, archy.cycles,
-                  archy.graph, archy.mcp_runs_check,
+                  archy.graph, archy.mcp_runs_check, unparsed_files -> archy.cli_git,
+                  archy.graph, archy.mcp_runs_git,
                   zero_modules_reason -> archy.cli_history, archy.graph,
                   archy.mcp_runs_check, archy.score_compare
 """
@@ -38,7 +39,7 @@ from archy.instability import compute_instability
 from archy.parse_models import CallRef, FunctionComplexity, ImportRef, ParseResult
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
-from archy.scan_caveats import ScanCaveats, record_scan_caveats
+from archy.scan_caveats import ScanCaveats, record_scan_caveats, scan_caveats
 
 
 class AssemblyInputs(BaseModel):
@@ -347,6 +348,7 @@ def graph_to_dict(graph: nx.DiGraph) -> dict:
     return {
         "root": graph.graph.get("root"),
         "parse_errors": list(graph.graph.get("parse_errors", ())),
+        "unparsed_files": list(scan_caveats(graph).unparsed_files),
         "nodes": [
             {
                 "id": n,
