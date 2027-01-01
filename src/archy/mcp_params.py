@@ -59,6 +59,9 @@ ContractsConfig = Annotated[
     str | None, _told("An import-linter config to use with `contracts=true`.")
 ]
 MinSize = Annotated[int, _at_least(1, "Smallest cycle to report, in modules.")]
+CycleFormat = Annotated[
+    str, _one_of(RESPONSE_FORMATS, "Each cycle's first modules and edges, or all of them.")
+]
 CyclesInternalOnly = Annotated[bool, _told("Look only at the project's own modules.")]
 ExcludeTypeChecking = Annotated[
     bool | None, _told("Leave out edges under `if TYPE_CHECKING:`; unset follows archy.yaml.")

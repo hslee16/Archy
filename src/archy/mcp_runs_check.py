@@ -14,6 +14,7 @@ import networkx as nx
 from archy.cycles import (
     CycleScan,
     scan_cycles,
+    shortened,
 )
 from archy.depth_chain import find_depth_chain
 from archy.diff_since import baseline_at_ref
@@ -43,6 +44,7 @@ from archy.mcp_params import (
     ConfigPath,
     Contracts,
     ContractsConfig,
+    CycleFormat,
     CyclesInternalOnly,
     ExcludeTypeChecking,
     LastN,
@@ -68,6 +70,7 @@ from archy.mcp_runs_core import (
     _load_graph,
     _load_graph_pair,
     _load_scored,
+    _validate_response_format,
     refuse_unused,
     score_components,
 )
@@ -378,13 +381,18 @@ def archy_cycles(
     min_size: MinSize = 2,
     internal_only: CyclesInternalOnly = True,
     exclude_type_checking: ExcludeTypeChecking = None,
+    response_format: CycleFormat = "summary",
 ) -> CycleScan:
-    return run_cycles(
+    _validate_response_format(response_format)
+    scan = run_cycles(
         _project_dir(path),
         min_size=min_size,
         internal_only=internal_only,
         exclude_type_checking=exclude_type_checking,
     )
+    if response_format == "full":
+        return scan
+    return scan.model_copy(update={"cycles": tuple(map(shortened, scan.cycles))})
 
 
 def _no_rules_contracts_reason(unverifiable_reason: str | None, payload: ContractsPayload) -> str:

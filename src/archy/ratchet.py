@@ -61,9 +61,9 @@ from collections.abc import Iterable, Mapping
 from functools import cache
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from archy.cycles import Cycle
+from archy.cycles import SHOWN_EDGES, SHOWN_MODULES, Cycle
 from archy.layers_models import ENTRYPOINTS_SOURCE, LayerConfig, LayerCoverage, Violation
 from archy.layers_open import RECORDED_OPEN
 from archy.parse_models import format_names
@@ -104,6 +104,27 @@ class StrictFinding(BaseModel):
     # it). For a violation: the forbidden edge itself.
     edges: tuple[StrictEdge, ...]
     detail: str
+    # (modules, edges) before `shortened` cut them.
+    uncut: tuple[int, int] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def modules_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[0] - len(self.modules)
+
+    @computed_field
+    @property
+    def edges_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[1] - len(self.edges)
+
+    def shortened(self) -> StrictFinding:
+        return self.model_copy(
+            update={
+                "modules": self.modules[:SHOWN_MODULES],
+                "edges": self.edges[:SHOWN_EDGES],
+                "uncut": (len(self.modules), len(self.edges)),
+            }
+        )
 
 
 class GrownCycle(BaseModel):
@@ -115,14 +136,39 @@ class GrownCycle(BaseModel):
     new_modules: tuple[str, ...]
     # The size of the baseline cycle it is carried under.
     baseline_size: int
+    # (modules, new_modules) before `shortened` cut them.
+    uncut: tuple[int, int] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def modules_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[0] - len(self.modules)
+
+    @computed_field
+    @property
+    def new_modules_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[1] - len(self.new_modules)
+
+    def shortened(self) -> GrownCycle:
+        """For an answer only."""
+        return self.model_copy(
+            update={
+                "modules": self.modules[:SHOWN_MODULES],
+                "new_modules": self.new_modules[:SHOWN_MODULES],
+                "uncut": (len(self.modules), len(self.new_modules)),
+            }
+        )
 
     @property
     def detail(self) -> str:
+        # Counted with what `shortened` left out: `reason` is built at serialization.
+        new = len(self.new_modules) + self.new_modules_omitted
+        size = len(self.modules) + self.modules_omitted
         # The new modules first: after a rename the two sizes are the same.
         return (
-            f"a carried cycle holds {len(self.new_modules)} module(s) not in the baseline: "
-            f"{_shown_or_count(list(self.new_modules), 'modules')} "
-            f"({len(self.modules)} modules; the baseline's had {self.baseline_size})"
+            f"a carried cycle holds {new} module(s) not in the baseline: "
+            f"{_shown_or_count(list(self.new_modules), 'modules', total=new)} "
+            f"({size} modules; the baseline's had {self.baseline_size})"
         )
 
 
@@ -184,6 +230,14 @@ class StrictVerdict(BaseModel):
         scope = coverage_line(self.coverage, self.forbid_rules, self.forbid_rules_checkable)
         extra = (scope, *self._pattern_hints(scope), self.rules_hint, self.smells_unchecked)
         return "\n".join([*lines, *(line for line in extra if line)])
+
+    def shortened(self) -> StrictVerdict:
+        return self.model_copy(
+            update={
+                "findings": tuple(f.shortened() for f in self.findings),
+                "grown_cycles": tuple(g.shortened() for g in self.grown_cycles),
+            }
+        )
 
     def _pattern_hints(self, scope: str | None) -> list[str]:
         """A pattern that matches a package and none of its modules (#1876).
@@ -458,11 +512,13 @@ def _cycle_detail(
     return f"new import cycle ({why}): {members}. Closing edge(s): {shown}{more}"
 
 
-def _shown_or_count(names: list[str], noun: str) -> str:
-    """The names joined, or a count when there are too many to read."""
-    if len(names) <= _MAX_EDGES_SHOWN:
+def _shown_or_count(names: list[str], noun: str, total: int | None = None) -> str:
+    """The names joined, or a count when there are too many to read. `total` is
+    how many there are when `names` is only part of them."""
+    count = len(names) if total is None else total
+    if count <= _MAX_EDGES_SHOWN:
         return ", ".join(names)
-    return f"{len(names)} {noun}"
+    return f"{count} {noun}"
 
 
 def _cycle_why(seen: set[str], old_cycles: tuple[frozenset[str], ...]) -> str:

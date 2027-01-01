@@ -45,7 +45,11 @@ ARCHY_SCORE_DESCRIPTION = (
 ARCHY_CYCLES_DESCRIPTION = (
     "Find circular imports (import cycles) in a Python project, as Tarjan SCCs of "
     "size >= min_size plus self-loops. Returns import-time cycles first, then "
-    "largest-first. A cycle with "
+    "largest-first. A row lists at most 25 modules and 20 edges, with `size`, "
+    "`edge_count` and the `*_omitted` counts saying what the cycle holds; "
+    "`response_format='full'` lists them all. `archy_snapshot`, `archy_diff` and "
+    "`archy_simulate` cut their lists the same way; this tool lists any of their "
+    "cycles that the current tree holds. A cycle with "
     "`import_time=false` has no import-time path: every path round it crosses an "
     "import inside a function, a PEP 810 `lazy import` or `if TYPE_CHECKING:`, so "
     "those imports cannot fail while modules load. It still counts as a cycle. Each cycle's "

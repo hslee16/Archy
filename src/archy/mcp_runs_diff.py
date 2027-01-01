@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from archy.cycles import (
     Cycle,
+    shortened,
 )
 from archy.depth_chain import find_depth_chain
 from archy.diff import (
@@ -452,6 +453,18 @@ def run_simulate(
     return find_simulate_with_moves(graph, [e.as_pair() for e in move or []], options)
 
 
+def _with_short_cycles(report: DiffReport | DiffErrorPayload) -> DiffReport | DiffErrorPayload:
+    if isinstance(report, DiffErrorPayload):
+        return report
+    return report.model_copy(
+        update={
+            "cycles": report.cycles.shortened(),
+            "strict": None if report.strict is None else report.strict.shortened(),
+            "summary": None if report.summary is None else report.summary.shortened(),
+        }
+    )
+
+
 def archy_diff(
     path: ProjectPath,
     baseline: Baseline = None,
@@ -467,13 +480,14 @@ def archy_diff(
     if baseline is not None:
         _inside_project(root, baseline, "baseline")
     report = run_diff(root, baseline=baseline, strict=strict, since=since)
-    if not strict_smells:
-        return report
-    return _noted_once(apply_strict_smells(report, strict=strict))
+    if strict_smells:
+        report = _noted_once(apply_strict_smells(report, strict=strict))
+    return _with_short_cycles(report)
 
 
 def archy_snapshot(path: ProjectPath) -> SnapshotPayload:
-    return run_snapshot(_project_dir(path))
+    saved = run_snapshot(_project_dir(path))
+    return saved.model_copy(update={"cycles": tuple(map(shortened, saved.cycles))})
 
 
 def archy_simulate(
@@ -485,4 +499,7 @@ def archy_simulate(
         Field(description="Renames: `from` the module, `to` its new name."),
     ] = None,
 ) -> SimulateReport:
-    return run_simulate(_project_dir(path), add=add or [], remove=remove or [], move=move)
+    report = run_simulate(_project_dir(path), add=add or [], remove=remove or [], move=move)
+    return report.model_copy(
+        update={"cycles": report.cycles.shortened(), "summary": report.summary.shortened()}
+    )

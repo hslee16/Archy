@@ -160,6 +160,11 @@ def _cycles_to_json(cycles: list[Cycle]) -> list[dict]:
             "type_checking_edges": c.type_checking_edges,
             "deferred_edges": c.deferred_edges,
             "import_time": c.import_time,
+            # The CLI lists every cycle whole, so nothing is ever omitted here (#1969).
+            "size": c.size,
+            "edge_count": c.edge_count,
+            "modules_omitted": c.modules_omitted,
+            "edges_omitted": c.edges_omitted,
         }
         for c in cycles
     ]
