@@ -36,9 +36,6 @@ When you file an epic, or ship, drop or reprioritise something it lists, update
 the file in a PR, and after the merge refresh its copy in
 [#1705](https://github.com/hslee16/archy/issues/1705).
 
-**Leave `good first issue` tickets alone.** Outside contributors pick these up;
-several have landed. Filing new ones is welcome, taking them is not.
-
 ## Before you push: run what CI runs
 
 ```bash
