@@ -98,12 +98,8 @@ def test_uninstall_cleans_shared_instruction_target(simulate_os, target_spec, us
 
     run_uninstall(adapters, Scope.LOCAL, project_root=project, seed_permissions=False)
 
-    if user_text:
-        assert agents.read_text(encoding="utf-8") == user_text
-        assert claude.is_symlink()
-    else:
-        assert not agents.exists()
-        assert not claude.is_symlink()
+    assert agents.read_text(encoding="utf-8") == user_text
+    assert claude.is_symlink()
 
 
 def test_remove_unlinks_a_symlink_and_leaves_its_target(tmp_path):

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.install.base import instructions_block
 from archy.install.merge import nothing_left
 from archy.install.writer import DryRunWriteSystem, RealWriteSystem
 
@@ -21,8 +23,8 @@ def project(simulate_os, tmp_path) -> Path:
     return root
 
 
-def _run(command: str, project: Path, *more: str) -> str:
-    args = [command, "--location", "local", "--project-root", str(project), "--yes", *more]
+def _run(command: str, project: Path, *more: str, location: str = "local") -> str:
+    args = [command, "--location", location, "--project-root", str(project), "--yes", *more]
     result = CliRunner().invoke(main, args, catch_exceptions=False)
     assert result.exit_code == 0, result.output
     return result.output
@@ -68,6 +70,58 @@ def test_a_global_round_trip_leaves_no_file_and_takes_no_directory(simulate_os, 
 
     assert [p for p in home.rglob("*") if p.is_file()] == []
     assert {p for p in home.rglob("*") if p.is_dir()} == made
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_a_linked_instruction_file_is_written_through_and_keeps_its_link(
+    simulate_os, tmp_path, scope
+):
+    """The target loses the block and stays empty; a second uninstall is a no-op."""
+    home = simulate_os("linux").home
+    project = tmp_path / "project"
+    project.mkdir()
+    if scope == "local":
+        link = project / "CLAUDE.md"
+        target = project / "store" / "c.md"
+    else:
+        link = home / ".claude" / "CLAUDE.md"
+        target = home / "dotfiles" / "c.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    link.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("", encoding="utf-8")
+    link.symlink_to(os.path.relpath(target, start=link.parent))
+    wanted = os.readlink(link)
+    _run("install", project, "--target", "claude", location=scope)
+    if scope == "local":
+        assert "archy:begin" in target.read_text(encoding="utf-8")
+    else:
+        # Global install retires instructions, so add the legacy block uninstall removes.
+        target.write_text(instructions_block(), encoding="utf-8")
+
+    output = _run("uninstall", project, "--target", "claude", location=scope)
+
+    assert str(link) in [line.strip() for line in output.splitlines() if line.startswith("  ")]
+    assert link.is_symlink()
+    assert os.readlink(link) == wanted
+    assert target.read_text(encoding="utf-8") == ""
+    again = _run("uninstall", project, "--target", "claude", location=scope)
+    assert again == "Cleaned up 0 file(s):\n"
+
+
+def test_claude_linked_to_agents_in_the_same_folder_keeps_both_sides(project):
+    """With both clients uninstalled, the shared target and Claude's link stay."""
+    agents = project / "AGENTS.md"
+    agents.write_text("", encoding="utf-8")
+    claude = project / "CLAUDE.md"
+    claude.symlink_to(agents.name)
+    _run("install", project, "--target", "claude,codex")
+    assert "archy:begin" in agents.read_text(encoding="utf-8")
+
+    _run("uninstall", project, "--target", "claude,codex")
+
+    assert claude.is_symlink()
+    assert claude.readlink() == Path("AGENTS.md")
+    assert agents.read_text(encoding="utf-8") == ""
 
 
 @pytest.mark.parametrize("scope", ["local", "global"])
