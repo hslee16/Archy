@@ -12,7 +12,7 @@ import pytest
 import tomli
 import yaml
 
-from archy.install.base import permission_patterns
+from archy.install.base import permission_patterns, seeded_patterns
 from archy.install.merge import (
     denied_archy_permission_patterns,
     render_claude_permissions,
@@ -134,7 +134,7 @@ def test_continue_yaml_block_shape():
 
 def test_claude_permissions_fresh_has_all_patterns():
     obj = json.loads(render_claude_permissions(None))
-    assert obj["permissions"]["allow"] == permission_patterns()
+    assert obj["permissions"]["allow"] == seeded_patterns()
 
 
 def test_claude_permissions_merges_without_clobbering():
@@ -142,7 +142,7 @@ def test_claude_permissions_merges_without_clobbering():
     obj = json.loads(render_claude_permissions(existing))
     allow = obj["permissions"]["allow"]
     assert allow[0] == "Bash(ls:*)"
-    assert set(permission_patterns()).issubset(set(allow))
+    assert set(seeded_patterns()).issubset(set(allow))
     assert obj["model"] == "opus"
 
 
@@ -231,8 +231,8 @@ def test_claude_permissions_skips_tools_listed_in_deny():
     assert denied in deny
     assert denied not in allow
     assert "Bash(ls:*)" in allow
-    for pattern in patterns[1:]:
-        assert pattern in allow
+    for pattern in seeded_patterns():
+        assert pattern == denied or pattern in allow
     assert denied_archy_permission_patterns(existing) == [denied]
 
 
@@ -301,7 +301,7 @@ def test_render_claude_permissions_preserves_unhashable_allow_entries():
     )
     allow = json.loads(render_claude_permissions(existing))["permissions"]["allow"]
     assert allow[:5] == [{"a": 1}, ["nested"], 42, None, "Bash(ls:*)"]
-    for pattern in permission_patterns():
+    for pattern in seeded_patterns():
         assert pattern in allow
 
 

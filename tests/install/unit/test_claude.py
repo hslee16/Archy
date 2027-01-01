@@ -98,8 +98,8 @@ def test_plugin_detection_ignores_foreign_manifests(simulate_os):
     assert ADAPTER.plugin_installed() is False
 
 
-def test_permissions_render_contains_all_tools(simulate_os):
-    from archy.install.base import TOOL_NAMES
+def test_permissions_render_contains_the_seeded_tools(simulate_os):
+    from archy.install.base import seeded_patterns
 
     simulate_os("linux")
     plan = ADAPTER.plan(Scope.GLOBAL, seed_permissions=True)
@@ -108,5 +108,5 @@ def test_permissions_render_contains_all_tools(simulate_os):
     allow = json.loads(content)["permissions"]["allow"]
     assert "mcp__archy__archy_dsm" in allow
     assert "mcp__archy__archy_score" in allow
-    # One pattern per registered tool; count-agnostic so new tools don't re-break it.
-    assert len(allow) == len(TOOL_NAMES)
+    # One pattern per seeded tool; count-agnostic so new tools don't re-break it.
+    assert allow == seeded_patterns()

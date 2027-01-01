@@ -41,6 +41,7 @@ from archy.install.base import (
     MCP_COMMAND,
     SERVER_KEY,
     permission_patterns,
+    seeded_patterns,
 )
 from archy.install.writer import InstallError
 
@@ -381,7 +382,7 @@ def denied_archy_permission_patterns(existing: str | None) -> list[str]:
     return [p for p in patterns if p in deny_set]
 
 
-def render_claude_permissions(existing: str | None) -> str:
+def render_claude_permissions(existing: str | None, retired: frozenset[str] = frozenset()) -> str:
     """Merge archy's tool patterns into Claude's `permissions.allow` array.
 
     Order-preserving and de-duplicating: existing entries keep their position,
@@ -407,8 +408,11 @@ def render_claude_permissions(existing: str | None) -> str:
         )
     allow_list = cast(list[object], allow)
     have = {p for p in allow_list if isinstance(p, str)}
+    if retired & have:
+        allow_list[:] = [p for p in allow_list if not isinstance(p, str) or p not in retired]
+        have -= retired
     denied = set(denied_archy_permission_patterns(existing))
-    for pattern in permission_patterns():
+    for pattern in seeded_patterns():
         if pattern in denied:
             continue
         if pattern not in have:

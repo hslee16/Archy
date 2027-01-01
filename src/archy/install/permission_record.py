@@ -15,7 +15,13 @@ import os
 from functools import partial
 from pathlib import Path
 
-from archy.install.base import SERVER_KEY, FileAction, delete_file, permission_patterns
+from archy.install.base import (
+    SERVER_KEY,
+    FileAction,
+    delete_file,
+    permission_patterns,
+    seeded_patterns,
+)
 from archy.install.merge import (
     denied_archy_permission_patterns,
     render_claude_permissions,
@@ -44,7 +50,7 @@ def permission_actions(settings: Path) -> list[FileAction]:
     edit = FileAction(
         path=settings,
         kind="permissions",
-        render=render_claude_permissions,
+        render=partial(_render_settings, record) if usable else render_claude_permissions,
         unrender=partial(_strip_added, record) if usable else _keep,
         added=_without_added,
         warning=None if usable else _unusable_warning(record),
@@ -125,6 +131,24 @@ def _from_before_records(settings_text: str | None) -> list[str]:
     return [p for p in permission_patterns() if p in allow]
 
 
+def _retired(record_text: str | None, settings_text: str | None) -> frozenset[str]:
+    """Rules an earlier install added that this one would not: take them out (#1961).
+
+    A rule the user added is in no record, so it stays.
+    """
+    if record_text is None:
+        added = _from_before_records(settings_text)
+    else:
+        added = _recorded(record_text) or []
+    return frozenset(added) - frozenset(seeded_patterns())
+
+
+def _render_settings(record: Path, existing: str | None) -> str:
+    return render_claude_permissions(
+        existing, _retired(DryRunWriteSystem().read_text(record), existing)
+    )
+
+
 def _render_record(settings: Path, existing: str | None) -> str:
     """Earlier additions still in place, plus the ones this install makes."""
     text = DryRunWriteSystem().read_text(settings)
@@ -134,7 +158,9 @@ def _render_record(settings: Path, existing: str | None) -> str:
         earlier = _from_before_records(text)
     else:
         earlier = [p for p in _recorded(existing) or [] if p in allow]
-    new = [p for p in permission_patterns() if p not in allow and p not in denied]
+    retired = _retired(existing, text)
+    earlier = [p for p in earlier if p not in retired]
+    new = [p for p in seeded_patterns() if p not in allow and p not in denied]
     return json.dumps({"added": list(dict.fromkeys([*earlier, *new]))}, indent=2) + "\n"
 
 
