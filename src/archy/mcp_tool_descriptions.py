@@ -262,8 +262,8 @@ ARCHY_CONVENTIONS_DESCRIPTION = (
     "(default false: test fixtures dilute a real family). This "
     "report is RANKED and truncated: every section holds at most `top_n` "
     "rows (default 12) and `totals` counts each before the cut. Lists inside "
-    "a row are cut too, each with an `*_omitted` count; a larger `top_n` "
-    "lists more of both. So absence from it proves "
+    "a row are cut too, each with an `*_omitted` count; a large enough "
+    "`top_n` lists them all. So absence from it proves "
     "nothing; for a negative (`does risk import hotspots`) call "
     "`archy_module_view` instead."
 )

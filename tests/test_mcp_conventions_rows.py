@@ -13,9 +13,11 @@ from archy.conventions_models import (
     BaseFamily,
     DocGap,
     ExportGap,
+    Gate,
     ModelCensus,
     NamingFamily,
     NamingHome,
+    RankedConventions,
     SharedConstant,
     SurfaceFamily,
 )
@@ -39,6 +41,9 @@ def _family(tmp_path: Path) -> Path:
         for i in range(20)
     )
     (pkg / "gates.py").write_text(f"import sys\n{exits}")
+    keywords = ", ".join(f"k{k:02}={{i}}" for k in range(5))
+    codes = "".join(f'C{i} = Code("c{i:02}", {keywords.format(i=i)})\n' for i in range(15))
+    (pkg / "codes.py").write_text(f"class Code: ...\n{codes}")
     return tmp_path
 
 
@@ -181,3 +186,76 @@ def test_the_model_census_is_cut_and_keeps_its_dominant_base():
     assert row["dominant_base"] == "B00"
     assert (len(row["base_counts"]), row["base_counts_omitted"]) == (5, 2)
     assert (len(row["config_flags"]), row["config_flags_omitted"]) == (5, 1)
+
+
+def test_registry_rows_are_cut_and_keep_every_name_unless_summarised(tmp_path: Path):
+    root = _family(tmp_path)
+
+    (full,) = _call(root, "archy_conventions")["registries"]
+    (brief,) = _call(root, "archy_brief")["registries"]
+
+    assert (len(full["keyword_defaults"]), full["keyword_defaults_omitted"]) == (3, 2)
+    constant = full["keyword_defaults"][0]
+    assert (len(constant["values"]), constant["values_omitted"]) == (12, 3)
+    assert (len(full["literal_names"]), full["literal_names_omitted"]) == (15, 0)
+    assert (len(brief["literal_names"]), brief["literal_names_omitted"]) == (6, 9)
+
+
+def _gates(count: int) -> tuple[Gate, ...]:
+    return tuple(
+        Gate(
+            module=f"m{i:02}",
+            function="f",
+            category="finding",
+            kind="sys.exit",
+            code=1,
+            control="hardcoded",
+            is_command=False,
+        )
+        for i in range(count)
+    )
+
+
+def _report(**sections: object) -> RankedConventions:
+    census = ModelCensus(
+        total_classes=0,
+        value_classes=0,
+        frozen_classes=0,
+        base_counts=(),
+        config_flags=(),
+        tuple_fields=0,
+        list_fields=0,
+    )
+    empty = RankedConventions(
+        root="r",
+        modules_scanned=0,
+        modules_unparsed=0,
+        naming=(),
+        surfaces=(),
+        gates=(),
+        errors=(),
+        models=census,
+        top_n=2,
+        totals={},
+    )
+    return empty.model_copy(update=sections)
+
+
+def test_every_uncensused_section_is_cut_to_top_n():
+    gap = ExportGap(export_module="m", family="F", exported=1, defined=9, missing=("n",))
+    doc = DocGap(doc_root="d", family="F", documented=1, defined=9, missing=("n",))
+    report = _report(gates=_gates(5), errors=_gates(5), export_gaps=(gap,) * 5, doc_gaps=(doc,) * 5)
+
+    cut = report.bounded()
+
+    assert (len(cut.gates), len(cut.errors)) == (2, 2)
+    assert (len(cut.export_gaps), len(cut.doc_gaps)) == (2, 2)
+
+
+def test_gate_modules_are_bounded_and_counted():
+    report = _report(gates=_gates(30))
+
+    cut = report.bounded().model_dump()
+
+    assert (len(cut["gate_modules"]), cut["gate_modules_omitted"]) == (10, 20)
+    assert report.model_dump()["gate_modules_omitted"] == 0

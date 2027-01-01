@@ -423,6 +423,39 @@ class RegistryEntry(BaseModel):
     examples: tuple[str, ...]
     keyword_defaults: tuple[SharedConstant, ...]
     literal_names: tuple[str, ...]
+    # `len(literal_names)` before a summary capped it (#614).
+    uncut_names: int | None = Field(default=None, exclude=True)
+    # `len(keyword_defaults)` before `shortened` cut them.
+    uncut_defaults: int | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def literal_names_omitted(self) -> int:
+        return 0 if self.uncut_names is None else self.uncut_names - len(self.literal_names)
+
+    @computed_field
+    @property
+    def keyword_defaults_omitted(self) -> int:
+        if self.uncut_defaults is None:
+            return 0
+        return self.uncut_defaults - len(self.keyword_defaults)
+
+    def capped(self, names: int | None) -> RegistryEntry:
+        return self.model_copy(
+            update={
+                "literal_names": self.literal_names[:names],
+                "uncut_names": len(self.literal_names),
+            }
+        )
+
+    def shortened(self, keep: int, rows: int) -> RegistryEntry:
+        """`literal_names` stays as it is: `archy_conventions` lists them all (#614)."""
+        return self.model_copy(
+            update={
+                "keyword_defaults": tuple(c.shortened(keep) for c in self.keyword_defaults[:rows]),
+                "uncut_defaults": len(self.keyword_defaults),
+            }
+        )
 
 
 class ExportGap(BaseModel):
@@ -634,14 +667,25 @@ class RankedConventions(ConventionsReport):
     @computed_field
     @property
     def gate_modules(self) -> tuple[str, ...]:
-        """Modules that fail the build on a finding, counting gates not listed."""
-        return tuple(sorted({g.module for g in self._every_gate()}))
+        """Modules that fail the build on a finding, those of unlisted gates too."""
+        modules = self._every_gate_module()
+        if self.uncut_gates is None:
+            return modules
+        return modules[: max(ROW_NAMES_SHOWN, self.top_n)]
+
+    @computed_field
+    @property
+    def gate_modules_omitted(self) -> int:
+        return len(self._every_gate_module()) - len(self.gate_modules)
 
     @computed_field
     @property
     def gate_codes(self) -> tuple[int, ...]:
         """The literal exit statuses of every gate, counting gates not listed."""
         return tuple(sorted({g.code for g in self._every_gate() if g.code is not None}))
+
+    def _every_gate_module(self) -> tuple[str, ...]:
+        return tuple(sorted({g.module for g in self._every_gate()}))
 
     def _every_gate(self) -> tuple[Gate, ...]:
         return self.gates if self.uncut_gates is None else self.uncut_gates
@@ -661,6 +705,7 @@ class RankedConventions(ConventionsReport):
                 "surfaces": tuple(s.shortened(keep) for s in self.surfaces),
                 "models": self.models.shortened(keep),
                 "bases": tuple(b.shortened(keep, rows) for b in self.bases),
+                "registries": tuple(r.shortened(keep, rows) for r in self.registries),
                 "gates": self.gates[: self.top_n],
                 "errors": self.errors[: self.top_n],
                 "export_gaps": tuple(g.shortened(keep) for g in self.export_gaps[: self.top_n]),
@@ -682,10 +727,7 @@ def ranked(
         naming=report.naming[:top_n],
         surfaces=report.surfaces[:top_n],
         bases=report.bases[:top_n],
-        registries=tuple(
-            r.model_copy(update={"literal_names": r.literal_names[:names]})
-            for r in report.registries[:top_n]
-        ),
+        registries=tuple(r.capped(names) for r in report.registries[:top_n]),
     )
     sections = ("naming", "surfaces", "gates", "errors", "bases", "registries")
     sections += ("export_gaps", "doc_gaps")
