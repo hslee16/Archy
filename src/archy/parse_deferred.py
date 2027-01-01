@@ -6,6 +6,7 @@ archy:owns        has_main_guard, is_deferred, runs_only_as_script, tests_for_ma
 
 from __future__ import annotations
 
+from archy.parse_guards import _DEEPEST, _nests_past
 from archy.parse_strings import _node_text, str_value
 
 
@@ -83,7 +84,10 @@ def tests_for_main(node, source: bytes) -> bool:
     both written to run only as a script, so both make the file an entrypoint.
     `or` is not followed: its body also runs on import, so it says nothing
     about the file being meant to run directly.
+    A test nested past `_DEEPEST` is not treated as a main guard.
     """
+    if _nests_past(node, _DEEPEST):
+        return False
     if node.type == "parenthesized_expression" and len(node.children) == 3:
         return tests_for_main(node.children[1], source)
     if node.type == "boolean_operator":

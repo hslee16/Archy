@@ -58,6 +58,27 @@ def test_parser_rejects_what_is_not_a_main_guard(source: str):
     assert parse_source(source.encode()).has_main_guard is False
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        "if " + " and ".join(["a"] * 400 + ['__name__ == "__main__"']) + ":\n    pass\n",
+        "if " + "(" * 1500 + '__name__ == "__main__"' + ")" * 1500 + ":\n    pass\n",
+    ],
+    ids=["400 and operands", "1500 parentheses"],
+)
+def test_a_main_guard_test_nested_past_the_cap_does_not_end_the_scan(source: str):
+    assert parse_source(source.encode()).has_main_guard is False
+
+
+def test_import_under_a_main_guard_past_the_cap_is_not_deferred():
+    source = "if " + "(" * 80 + '__name__ == "__main__"' + ")" * 80 + ":\n    import x\n"
+    result = parse_source(source.encode())
+    [ref] = result.imports
+    assert ref.module == "x"
+    assert ref.deferred is False
+    assert result.has_main_guard is False
+
+
 def _write(root: Path, rel: str, body: str = "") -> None:
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
