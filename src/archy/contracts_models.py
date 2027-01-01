@@ -7,7 +7,16 @@ archy:mirrored-by ContractCheck -> archy.contracts, archy.contracts_spellings,
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    FieldSerializationInfo,
+    SerializerFunctionWrapHandler,
+    TypeAdapter,
+    field_serializer,
+)
+
+_SUMMARY_ADAPTER = TypeAdapter(object)
 
 
 class ContractCheck(BaseModel):
@@ -16,6 +25,24 @@ class ContractCheck(BaseModel):
     here so the wrap doesn't need to know every contract type's schema."""
 
     model_config = ConfigDict(frozen=True)
+
+    @field_serializer("metadata", mode="wrap")
+    def _serialize_metadata(
+        self,
+        value: dict[str, object],
+        handler: SerializerFunctionWrapHandler,
+        info: FieldSerializationInfo,
+    ) -> dict[str, object]:
+        if (
+            info.mode == "python"
+            and self.contract_type == "AcyclicSiblingsContract"
+            and "summaries" in value
+        ):
+            value = {
+                **value,
+                "summaries": _SUMMARY_ADAPTER.dump_python(value["summaries"], mode="json"),
+            }
+        return handler(value)
 
     name: str
     contract_type: str
