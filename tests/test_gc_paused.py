@@ -30,17 +30,29 @@ def test_the_collector_is_left_as_it_was_found(enabled: bool):
     assert gc.isenabled() is enabled
 
 
+def test_overlapping_parses_keep_it_off_until_the_last_one_ends():
+    """Two threads do not leave in the order they came, so neither may restore on its own."""
+    gc.enable()
+    first, second = gc_paused(), gc_paused()
+    first.__enter__()
+    second.__enter__()
+
+    first.__exit__(None, None, None)
+    assert not gc.isenabled()
+    second.__exit__(None, None, None)
+    assert gc.isenabled()
+
+
 @pytest.mark.parametrize(
-    ("module", "name", "build"),
+    "route",
     [
         (graph, "parse_file", graph.build_graph),
         (index, "parse_file_bytes", index.build_graph_cached),
     ],
     ids=["cold", "cached"],
 )
-def test_a_build_parses_with_the_collector_off(
-    tmp_path: Path, monkeypatch, module, name: str, build
-):
+def test_a_build_parses_with_the_collector_off(tmp_path: Path, monkeypatch, route):
+    module, name, build = route
     (tmp_path / "__init__.py").write_text("x = 1\n")
     real = getattr(module, name)
     seen: list[bool] = []
