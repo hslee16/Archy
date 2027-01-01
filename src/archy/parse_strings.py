@@ -1,13 +1,22 @@
 """Read plain strings and conservative prefix hints from Python syntax trees.
 
 archy:owns        opaque_prefix, str_value
-archy:mirrored-by str_value -> archy.parse_bindings, archy.parse_main_guard,
-                  archy.parser
+archy:mirrored-by _node_text -> archy.complexity, archy.parse_bindings,
+                  archy.parse_deferred, archy.parse_plain, archy.parser,
+                  str_value -> archy.parse_bindings, archy.parse_deferred, archy.parser
 """
 
 from __future__ import annotations
 
-from archy.complexity import _node_text
+import tree_sitter_python as tsp
+from tree_sitter import Language
+
+PY_LANGUAGE = Language(tsp.language())
+
+
+def _node_text(node, source: bytes) -> str:
+    """The source a node spans. Undecodable bytes are replaced, never raised."""
+    return source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
 
 
 def str_value(node, source: bytes) -> str | None:

@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Iterator
 
 from tree_sitter import Node, Query, QueryCursor
 
-from archy.complexity import PY_LANGUAGE
+from archy.parse_strings import PY_LANGUAGE
 
 _FLAG = "TYPE_CHECKING"
 _HOMES = ("typing", "typing_extensions")

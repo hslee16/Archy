@@ -33,6 +33,8 @@ from archy.gitcheckout_overlay import overlay_unarchived, through_link
 from archy.gitcheckout_unfiltered import unpack_unfiltered
 from archy.gitcmd import run_git, run_git_text
 from archy.gitlog import require_commit
+from archy.layers_models import LayerConfigError
+from archy.scan_config import graph_kwargs
 
 if sys.platform != "win32":
     import fcntl
@@ -59,6 +61,15 @@ class RefScanError(ValueError):
             f"the project at {ref!r} could not be scanned: {reason}\n"
             "That is the copy at the ref, not the working tree; compare with another ref."
         )
+
+
+def _excluded_by(folder: Path) -> frozenset[str]:
+    """The directory names the archy.yaml governing `folder` excludes. One that does
+    not load excludes nothing here; the scan itself reports it."""
+    try:
+        return frozenset(graph_kwargs(folder).get("ignored_dirs", frozenset()))
+    except (LayerConfigError, OSError, ValueError):
+        return frozenset()
 
 
 def without_checkout(message: str, folder: Path) -> str:
@@ -91,7 +102,8 @@ def checkout_at(root: Path, ref: str) -> Generator[Path]:
         top.mkdir(parents=True)
         try:
             _extract(repo, ref, top)
-            overlay_unarchived(repo, ref, top, root.resolve().relative_to(repo.resolve()))
+            project = root.resolve().relative_to(repo.resolve())
+            overlay_unarchived(repo, ref, top, project, _excluded_by)
             _drop_absent_sparse_paths(repo, top)
         except OSError as exc:
             # A link loop in the ref's tree, for one.

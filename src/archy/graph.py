@@ -21,7 +21,6 @@ from archy.graph_assemble import (
     assemble_graph,
     assembly_inputs,
     graph_to_dict,
-    internal_module_count,
     internal_subgraph,
     unparsed_files,
     zero_modules_reason,
@@ -59,6 +58,7 @@ from archy.graph_models import (
     ScanTooLargeError,
     UnresolvedHint,
     effective_max_modules,
+    internal_module_count,
 )
 from archy.graph_parse import leaf_parse, unread_parse, unreadable_parse
 from archy.graph_reexports import _follow_reexport_chains

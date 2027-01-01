@@ -29,6 +29,10 @@ from archy.mcp_runs import _load_graph, run_check
 TOOLS = ["archy_score", "archy_check", "archy_cycles", "archy_graph"]
 
 
+def _cached_rows(manager) -> int:
+    return manager._conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+
+
 @pytest.fixture
 def bad_config(tmp_path: Path) -> Path:
     """A project whose `archy.yaml` is not a valid config (`layers` is a list)."""
@@ -125,13 +129,13 @@ def test_warm_limit_prevents_parsing_and_cache_writes(tmp_path: Path, monkeypatc
             call(max_modules=1)
         assert (caught.value.count, caught.value.limit) == (2, 1)
     parse.assert_not_called()
-    assert manager.cached_file_count() == 1
+    assert _cached_rows(manager) == 1
 
     # Raising the limit on the same live manager resumes background indexing.
     assert _manager_for(tmp_path, max_modules=2) is manager
     assert manager.sync_now().reparsed == 1
     parse.assert_called_once()
-    assert manager.cached_file_count() == 2
+    assert _cached_rows(manager) == 2
 
 
 def test_non_utf8_config_reaches_the_agent_with_its_reason(tmp_path: Path):

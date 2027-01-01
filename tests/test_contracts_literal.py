@@ -86,7 +86,7 @@ def test_the_json_output_carries_why_it_was_not_checked(
     def refuse(*args: object, **kwargs: object) -> None:
         raise ValueError("two modules share a name")
 
-    monkeypatch.setattr("archy.contracts_literal.build_graph", refuse)
+    monkeypatch.setattr("archy.contracts.build_graph", refuse)
     project = _project(tmp_path, '__import__("lit_app.plugins")\n', ".importlinter")
 
     result = CliRunner().invoke(main, ["contracts", str(project), "--format", "json"])
@@ -159,7 +159,7 @@ def test_a_refused_scan_is_said_in_the_result(
     def refuse(*args: object, **kwargs: object) -> None:
         raise ValueError("two modules share a name")
 
-    monkeypatch.setattr("archy.contracts_literal.build_graph", refuse)
+    monkeypatch.setattr("archy.contracts.build_graph", refuse)
     project = _project(tmp_path, '__import__("lit_app.plugins")\n', ".importlinter")
 
     result = run_contracts(project).model_dump()
