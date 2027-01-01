@@ -28,6 +28,7 @@ from archy.graph_reexports import _build_reexports
 from archy.graph_resolve import (
     Reexports,
     _absolute_import,
+    _Alias,
     _build_alias_table,
     _merge_names,
     _resolve_call_target,
@@ -310,21 +311,35 @@ def _add_module_call_edges(
     for call in result.calls:
         at_runtime = None if call.type_checking else _call_end(call, run, resolver, m)
         if at_runtime is not None:
-            _add_or_extend_call_edge(graph, (m.qualname, at_runtime), call, runs=True)
+            _add_or_extend_call_edge(
+                graph,
+                (m.qualname, at_runtime.target),
+                call,
+                runs=True,
+                deferred=at_runtime.deferred,
+            )
         # Where a type checker reads the call, when that is somewhere else (#1828).
         checked = _call_end(call, seen, resolver, m)
-        if checked not in (None, at_runtime):
-            _add_or_extend_call_edge(graph, (m.qualname, checked), call, runs=False)
+        runtime_target = None if at_runtime is None else at_runtime.target
+        if checked is not None and checked.target != runtime_target:
+            _add_or_extend_call_edge(
+                graph, (m.qualname, checked.target), call, runs=False, deferred=False
+            )
 
 
 def _call_end(
-    call: CallRef, alias_table: dict[str, str], resolver: _Resolver, m: Module
-) -> str | None:
-    """The other module `call` lands in when names mean what `alias_table` says, if any."""
-    target = _resolve_call_target(call, alias_table, resolver.qualname_set)
-    if target is not None:
-        target = resolver.module_of(target, m.qualname)
-    return None if target == m.qualname else target
+    call: CallRef, alias_table: dict[str, _Alias], resolver: _Resolver, m: Module
+) -> _Alias | None:
+    """The other module `call` lands in when names mean what `alias_table` says, if any.
+
+    The flag says whether the import that binds the call's name is deferred; a
+    call through such an import runs only when that import does (#2276).
+    """
+    resolved = _resolve_call_target(call, alias_table, resolver.qualname_set)
+    if resolved is None:
+        return None
+    target = resolver.module_of(resolved.target, m.qualname)
+    return None if target in (None, m.qualname) else _Alias(target, resolved.deferred)
 
 
 def graph_to_dict(graph: nx.DiGraph) -> dict:
@@ -449,6 +464,7 @@ def _add_or_extend_call_edge(
     call: CallRef,
     *,
     runs: bool,
+    deferred: bool,
 ) -> None:
     """Attach call-site data to an edge, creating it if no import edge exists.
 
@@ -459,6 +475,12 @@ def _add_or_extend_call_edge(
     `runs` is False for a call only a type checker follows: one in a branch
     that never runs, or one whose name only an `if TYPE_CHECKING:` import
     binds. It leaves a TYPE_CHECKING-only edge as it is (#1828).
+
+    `deferred` is True when the import the call resolves through is deferred,
+    so the call only runs when that import does (#2276). It is ignored when
+    `runs` is False, since such a call adds no runtime path. On an edge that
+    already has one, `and` aggregates like the import path (#1191): one eager
+    import or call keeps the edge an import-time one.
     """
     src, dst = pair
     if dst not in graph:
@@ -469,7 +491,17 @@ def _add_or_extend_call_edge(
         data["call_count"] = data.get("call_count", 0) + 1
         # A call that runs is a runtime reference, so it ends any
         # TYPE_CHECKING-only claim the import pass made for this edge (#520).
-        data["type_checking_only"] = bool(data.get("type_checking_only", False)) and not runs
+        was_type_checking_only = bool(data.get("type_checking_only", False))
+        data["type_checking_only"] = was_type_checking_only and not runs
+        if runs:
+            # A TYPE_CHECKING-only edge had no runtime path to defer; the
+            # first runtime call decides. Otherwise `and` keeps one eager
+            # import or call from being hidden behind a deferred one.
+            data["deferred"] = (
+                deferred
+                if was_type_checking_only
+                else bool(data.get("deferred", False)) and deferred
+            )
         _add_kind(data, "call")
     else:
         graph.add_edge(
@@ -481,7 +513,7 @@ def _add_or_extend_call_edge(
             call_lines=[call.line],
             call_count=1,
             type_checking_only=not runs,
-            deferred=False,
+            deferred=runs and deferred,
             names=None,
         )
 
