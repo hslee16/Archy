@@ -24,8 +24,17 @@ def _successors(root: Path, init: str) -> list[str]:
         ("def thing():\n    from .impl import thing\n    return thing()\n", "pkg"),
         ("from .other import thing\n\n\ndef load():\n    from .impl import thing\n", "pkg.other"),
         ("def __getattr__(name):\n    from .impl import thing\n    return thing\n", "pkg.impl"),
+        (
+            "thing = None\ndef _load():\n    global thing\n    from .impl import thing\n_load()\n",
+            "pkg.impl",
+        ),
     ],
-    ids=["a-def-that-imports-its-body", "a-runtime-import-wins", "a-lazy-getattr"],
+    ids=[
+        "a-def-that-imports-its-body",
+        "a-runtime-import-wins",
+        "a-lazy-getattr",
+        "a-global-loader",
+    ],
 )
 def test_the_name_is_read_where_it_is_bound(tmp_path: Path, init: str, expected: str):
     assert _successors(tmp_path, init) == [expected]

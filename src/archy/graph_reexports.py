@@ -124,14 +124,14 @@ def _base_of(ref: ImportRef, module: Module, internal_qualnames: set[str]) -> st
 def _package_reexports(
     package: Module, result: ParseResult, internal_qualnames: set[str]
 ) -> dict[str, tuple[str, str]]:
-    defined = {bound for bound, _ in result.bindings}
+    functions = {function.qualified_name for function in result.functions}
     return {
         local: (source, name)
         for ref, source in _import_sources(package, result, internal_qualnames)
         for name, local in _local_bindings(ref)
-        # An import inside a function re-exports only a name the module does
-        # not define itself, as a lazy `__getattr__` does (#1934).
-        if not (ref.deferred and local in defined)
+        # `def x(): from .impl import x` binds a local, and `x` stays the function
+        # (#1934). Without one, as under a lazy `__getattr__`, it re-exports.
+        if not (ref.deferred and local in functions)
     }
 
 
