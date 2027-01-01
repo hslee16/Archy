@@ -715,6 +715,9 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
     file is undercounted and its old-path history becomes a phantom entry
     that matches no live graph node, systematically under-ranking exactly
     the files that have been reorganized.
+
+    A repository nested under ``root`` (a submodule, or an untracked clone) is
+    counted from its own log, which the enclosing one never names (#1953).
     """
     repo_root = resolve_repo_root(root)
     if repo_root is None:
@@ -722,7 +725,36 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
     log_stdout = _churn_log(root, repo_root, since)
     if log_stdout is None:
         return None
-    return _count_churn(log_stdout, repo_root, DiskNames(root.resolve()))
+    counts = _count_churn(log_stdout, repo_root, DiskNames(root.resolve()))
+    return counts | _nested_churn(root, repo_root, since)
+
+
+def _nested_churn(root: Path, repo_root: Path, since: str | None) -> dict[str, int]:
+    """`git_churn` of each checked-out repository under `root` that sits inside this one."""
+    untracked = _git_z(repo_root, "ls-files", "--others", "--exclude-standard", "-z")
+    nested = {name.rstrip("/") for name in untracked if name.endswith("/")}
+    nested.update(_gitlinks(repo_root, "HEAD"))
+    scope = root.resolve()
+    ref = since if since is not None and _resolves_to_commit(repo_root, since) else None
+    recorded = _gitlinks(repo_root, ref) if ref is not None else {}
+    counts: dict[str, int] = {}
+    for path in sorted(nested):
+        child = repo_root / path
+        if not (child / ".git").exists() or not child.resolve().is_relative_to(scope):
+            continue
+        # A ref names a commit of this repository: the child is read from the commit
+        # recorded for it then, and whole if it was not here yet.
+        child_since = since if ref is None else recorded.get(path)
+        counts |= _child_churn(child, child_since)
+    return counts
+
+
+def _child_churn(child: Path, since: str | None) -> dict[str, int]:
+    """The churn of one nested repository; empty when its history cannot answer."""
+    try:
+        return git_churn(child, since=since) or {}
+    except (NoCommitsError, InvalidSinceError):
+        return {}
 
 
 def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
