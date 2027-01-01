@@ -93,3 +93,14 @@ def test_simulate_move_refuses_a_looping_source(
 
     assert isinstance(result.exception, SystemExit | None), result.exception
     assert result.exit_code != 0, result.output
+
+
+@pytest.mark.parametrize("target", ["pkg.m", "pkg.loop.x", "pkg.data.x"])
+def test_simulate_move_refuses_a_destination_the_disk_holds(tmp_path: Path, target: str):
+    project = _project(tmp_path)
+    (project / "pkg" / "data").write_text("")  # not a module, still not a directory
+
+    result = CliRunner().invoke(main, ["simulate", str(project), "--move", f"pkg.ok:{target}"])
+
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "already exists on disk" in result.output
