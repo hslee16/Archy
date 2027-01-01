@@ -152,6 +152,47 @@ def test_letting_a_package_through_another_layer_is_a_weakened_rule(tmp_path: Pa
     assert "layer allowed pattern requests now allows requests" in output
 
 
+def test_a_floating_pattern_is_judged_by_what_it_takes_today(tmp_path: Path):
+    project = _project(tmp_path, _ALLOWED)
+    baseline = str(project / "archy-baseline.json")
+    assert _invoke("snapshot", str(project), "--findings-only", "--out", baseline)[0] == 0
+    widened = _CONFIG.replace("['typing_extensions']", "['typing_extensions', '**.requests']")
+    _project(tmp_path, _ALLOWED + "import requests\n", widened)
+
+    code, output = _invoke("diff", str(project), "--strict", "--baseline", baseline)
+
+    assert code == 1, output
+    assert "now allows requests" in output
+
+
+def test_a_package_allowed_before_it_is_imported_is_a_weakened_rule(tmp_path: Path):
+    """With `--since`, the ref already holds the pattern by the time of the import."""
+    project = _project(tmp_path, _ALLOWED)
+    baseline = str(project / "archy-baseline.json")
+    assert _invoke("snapshot", str(project), "--findings-only", "--out", baseline)[0] == 0
+    widened = _CONFIG.replace("['typing_extensions']", "['typing_extensions', 'requests.**']")
+    (project / "archy.yaml").write_text(widened)
+
+    code, output = _invoke("diff", str(project), "--strict", "--baseline", baseline)
+
+    assert code == 1, output
+    assert "now allows requests" in output
+
+
+def test_adding_the_rule_and_its_allowances_together_is_not_a_weakening(tmp_path: Path):
+    plain = "layers:\n  domain: {modules: ['app.domain.**']}\n"
+    project = _project(tmp_path, "import yaml\n", plain)
+    baseline = str(project / "archy-baseline.json")
+    assert _invoke("snapshot", str(project), "--findings-only", "--out", baseline)[0] == 0
+    (project / "archy.yaml").write_text(
+        _CONFIG.replace("['typing_extensions']", "['typing_extensions', 'yaml']")
+    )
+
+    code, output = _invoke("diff", str(project), "--strict", "--baseline", baseline)
+
+    assert code == 0, output
+
+
 def test_a_new_internal_pattern_is_not_an_allowance(tmp_path: Path):
     project = _project(tmp_path, _ALLOWED)
     (project / "app" / "other.py").write_text("import yaml\n")

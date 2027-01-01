@@ -651,7 +651,7 @@ def _with_newly_allowed(
         StrictFinding(
             kind="rule", modules=(), edges=(), detail=f"{detail} since {verdict.baseline}"
         )
-        for detail in newly_allowed(recorded.layers, config, graph)
+        for detail in newly_allowed(recorded.layers, recorded.forbid, config, graph)
     )
     if not extra:
         return verdict

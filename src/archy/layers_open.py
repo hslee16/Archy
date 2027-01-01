@@ -17,9 +17,12 @@ from pathlib import Path
 import networkx as nx
 
 from archy.graph_models import LayerConfigError
-from archy.layer_spec import LayerSpec
+from archy.layer_spec import LayerSpec, is_floating_pattern
 from archy.layers_match import match_layer
 from archy.layers_models import ForbidRule, LayerConfig
+
+# What a rules fingerprint records as the patterns of an open layer.
+RECORDED_OPEN = ("external: true",)
 
 # Names an import can carry that are no package anyone installs: the running
 # script, and the stub-only module type checkers provide.
@@ -38,13 +41,23 @@ def _third_party(graph: nx.DiGraph) -> tuple[str, ...]:
 
 
 def newly_allowed(
-    recorded: Iterable[tuple[str, tuple[str, ...]]], config: LayerConfig, graph: nx.DiGraph
+    recorded: Iterable[tuple[str, tuple[str, ...]]],
+    recorded_forbid: Iterable[tuple[str, str]],
+    config: LayerConfig,
+    graph: nx.DiGraph,
 ) -> tuple[str, ...]:
-    """Patterns added since `recorded` that take a package out of the open layer."""
-    known = {(name, pattern) for name, patterns in recorded for pattern in patterns}
+    """Patterns added since `recorded` that take a package out of the open layer.
+
+    Nothing was kept out of it unless `recorded` already had it under a rule.
+    """
+    layers = tuple(recorded)
+    if not _kept_something_out(layers, recorded_forbid):
+        return ()
+    known = {(name, pattern) for name, patterns in layers for pattern in patterns}
     third_party = _third_party(graph)
+    own = {node.split(".")[0] for node, external in graph.nodes(data="external") if not external}
     taken = (
-        (layer.name, pattern, _matched(layer, pattern, third_party))
+        (layer.name, pattern, _allowed_by(layer, pattern, third_party, own))
         for layer in _allowing_layers(config)
         for pattern in layer.patterns
         if (layer.name, pattern) not in known
@@ -56,6 +69,29 @@ def newly_allowed(
             if found
         )
     )
+
+
+def _kept_something_out(
+    layers: tuple[tuple[str, tuple[str, ...]], ...], forbid: Iterable[tuple[str, str]]
+) -> bool:
+    """Whether the recorded rules had a `forbid` against an open layer."""
+    recorded_open = {name for name, patterns in layers if patterns == RECORDED_OPEN}
+    return any(target in recorded_open for _, target in forbid)
+
+
+def _allowed_by(
+    layer: LayerSpec, pattern: str, third_party: tuple[str, ...], own: set[str]
+) -> list[str]:
+    """The third-party names `pattern` takes, imported already or not.
+
+    One that names no package of the project can only be about a name from
+    outside it, so it counts before anything imports that name.
+    """
+    if found := _matched(layer, pattern, third_party):
+        return found
+    root = pattern.split(".")[0]
+    outside = root not in own and root not in sys.stdlib_module_names
+    return [root] if outside and not is_floating_pattern(pattern) else []
 
 
 def _open_names(layers: Iterable[LayerSpec]) -> set[str]:
