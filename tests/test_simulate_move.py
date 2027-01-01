@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from archy import graph
+from archy import graph, index
 from archy.cli import main
 from archy.graph import build_graph, internal_subgraph
 from archy.mcp_runs import run_simulate
@@ -536,3 +536,31 @@ def test_leftovers_and_dotted_file_names_are_not_in_the_way(
     moved, _ = _moved(_project(tmp_path, {**LAYOUT, **extra}), move)
 
     assert move[0] not in moved
+
+
+@pytest.mark.parametrize("server_cache", [True, False], ids=["cached", "cold"])
+def test_the_server_parses_each_file_once_for_a_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server_cache: bool
+):
+    """The graph and the rewrite come from one parse of each file (#1987)."""
+    root = _project(tmp_path, LAYOUT)
+    parses: list[str] = []
+
+    def counting(real):
+        def wrapper(*args, **kwargs):
+            parses.append(real.__name__)
+            return real(*args, **kwargs)
+
+        return wrapper
+
+    # The scan and the server's cache each reach the parser by their own name.
+    monkeypatch.setattr("archy.graph.parse_file", counting(graph.parse_file))
+    monkeypatch.setattr("archy.index.parse_file_bytes", counting(index.parse_file_bytes))
+    if not server_cache:
+        monkeypatch.setattr("archy.mcp_runs_core._manager_for", lambda *a, **k: None)
+    spec = EdgeSpec.model_validate({"from": "pkg.core.utils", "to": "pkg.infra.utils"})
+
+    report = run_simulate(root, add=[], remove=[], move=[spec])
+
+    assert report.applied.moves[0].modules == ("pkg.core.utils",)
+    assert len(parses) == len(list(root.rglob("*.py")))

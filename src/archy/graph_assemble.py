@@ -5,12 +5,12 @@ archy:owns        AssemblyInputs, assemble_from_inputs, assemble_graph,
                   zero_modules_reason
 archy:mirrored-by assemble_from_inputs -> archy.graph, archy.simulate_move,
                   archy.watcher, assemble_graph -> archy.cli_history, archy.graph,
-                  archy.index, bench.pattern_detection, assembly_inputs -> archy.graph,
-                  archy.simulate_move, archy.watcher, graph_to_dict -> archy.cli_graph,
-                  archy.graph, archy.mcp_runs_graph, bench.index_replay,
-                  unparsed_files -> archy.cli_git, archy.graph, archy.mcp_runs_git,
-                  zero_modules_reason -> archy.cli_history, archy.graph,
-                  archy.mcp_runs_check, archy.score_compare
+                  archy.index, archy.mcp_runs_core, bench.pattern_detection,
+                  assembly_inputs -> archy.graph, archy.simulate_move, archy.watcher,
+                  graph_to_dict -> archy.cli_graph, archy.graph, archy.mcp_runs_graph,
+                  bench.index_replay, unparsed_files -> archy.cli_git, archy.graph,
+                  archy.mcp_runs_git, zero_modules_reason -> archy.cli_history,
+                  archy.graph, archy.mcp_runs_check, archy.score_compare
 """
 
 from __future__ import annotations

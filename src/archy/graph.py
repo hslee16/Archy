@@ -5,6 +5,7 @@ root. External imports (stdlib, third-party) appear as nodes with
 `external=True` so callers can filter them.
 
 archy:owns        build_graph, parse_project
+archy:mirrored-by _parse_project -> archy.cli_history, archy.mcp_runs_core
 """
 
 from __future__ import annotations
