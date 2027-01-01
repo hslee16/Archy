@@ -59,7 +59,7 @@ def _require_top(top_n: int | None) -> None:
     "top_n",
     type=int,
     default=None,
-    help="Show only the worst N findings and files; the totals still count all.",
+    help="List only the worst N findings, suppressions and files; totals count all.",
 )
 @format_option()
 def health(

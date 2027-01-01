@@ -252,8 +252,8 @@ def worst(report: HealthReport, top_n: int) -> HealthReport:
     # Only when something with a finding is left out; clean files alone are not news.
     left_out = max(len(files), len(report.findings), len(report.suppressed)) > top_n
     cut = (
-        f"Showing the {top_n} worst findings and files at most; `*_total` and "
-        "`files_scanned` count them all.",
+        f"Listing at most the {top_n} worst findings, suppressed findings and files; "
+        "the totals cover them all.",
     )
     return report.model_copy(
         update={
