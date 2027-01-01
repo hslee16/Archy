@@ -1,6 +1,6 @@
 """Does a file run as a script: the `if __name__ == "__main__":` test at module level.
 
-archy:owns        has_main_guard
+archy:owns        has_main_guard, tests_for_main
 """
 
 from __future__ import annotations
@@ -20,12 +20,12 @@ def has_main_guard(root, source: bytes) -> bool:
         if stmt.type != "if_statement":
             continue
         cond = stmt.child_by_field_name("condition")
-        if cond is not None and _tests_for_main(cond, source):
+        if cond is not None and tests_for_main(cond, source):
             return True
     return False
 
 
-def _tests_for_main(node, source: bytes) -> bool:
+def tests_for_main(node, source: bytes) -> bool:
     """True if `node` is `__name__ == "__main__"`, possibly parenthesized or
     one operand of an `and`.
 
@@ -35,7 +35,7 @@ def _tests_for_main(node, source: bytes) -> bool:
     about the file being meant to run directly.
     """
     if node.type == "parenthesized_expression" and len(node.children) == 3:
-        return _tests_for_main(node.children[1], source)
+        return tests_for_main(node.children[1], source)
     if node.type == "boolean_operator":
         return _and_operand_tests_for_main(node, source)
     if node.type == "comparison_operator":
@@ -49,7 +49,7 @@ def _and_operand_tests_for_main(node, source: bytes) -> bool:
     if operator is None or operator.type != "and":
         return False
     sides = (node.child_by_field_name("left"), node.child_by_field_name("right"))
-    return any(_tests_for_main(side, source) for side in sides if side is not None)
+    return any(tests_for_main(side, source) for side in sides if side is not None)
 
 
 def _comparison_tests_for_main(node, source: bytes) -> bool:

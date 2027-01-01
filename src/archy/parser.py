@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import io
 import tokenize
-import unicodedata
-from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -24,11 +22,12 @@ from archy.complexity import (
     _parse,
     walk_functions,
 )
+from archy.parse_bindings import extract_module_name, module_bindings, star_names
+from archy.parse_deferred import is_deferred
 from archy.parse_gaps import has_real_errors, readable
 from archy.parse_guards import Guards, guards_of
 from archy.parse_main_guard import has_main_guard
 from archy.parse_models import (
-    STAR_BINDING,
     CallRef,
     ImportRef,
     OpaqueImport,
@@ -180,9 +179,9 @@ def parse_source(source: bytes) -> ParseResult:
         calls=tuple(calls),
         functions=functions,
         has_main_guard=has_main_guard(tree.root_node, source),
-        bindings=tuple(_module_bindings(tree.root_node, source, guards)),
-        certain_bindings=tuple(_module_bindings(tree.root_node, source, guards, certain=True)),
-        star_names=_star_names(tree.root_node, source),
+        bindings=tuple(module_bindings(tree.root_node, source, guards)),
+        certain_bindings=tuple(module_bindings(tree.root_node, source, guards, certain=True)),
+        star_names=star_names(tree.root_node, source),
         is_plain=is_plain(tree.root_node, source),
         has_literal_all=has_literal_all(tree.root_node, source),
     )
@@ -196,171 +195,17 @@ def _marked_imports(
     guards = guards_of(root, [*plain, *froms], source)
     found = [(node, _handle_import(node, source)) for node in plain]
     found += [(node, _handle_from_import(node, source)) for node in froms]
-    imports = [marked for node, refs in found for marked in _mark_import(refs, node, guards)]
+    imports = [
+        marked for node, refs in found for marked in _mark_import(refs, node, guards, source)
+    ]
     return sorted(imports, key=lambda ref: (ref.line, ref.module)), guards
 
 
-# What a module body holds that runs in the module's own namespace.
-_NOT_THIS_NAMESPACE = ("function_definition", "class_definition", "lambda", "except_clause")
-
-
-_CONDITIONAL = (
-    "if_statement",
-    "try_statement",
-    "for_statement",
-    "while_statement",
-    "with_statement",
-    "match_statement",
-)
-
-
-def _module_bindings(
-    root: Node, source: bytes, guards: Guards, *, certain: bool = False
-) -> Iterator[tuple[str, int]]:
-    """`ParseResult.bindings`: what the module body binds, `except` handlers apart.
-
-    With `certain`, only what always runs and takes the name: nothing in a
-    conditional statement, and no `x = wrap(x)`, which derives from what `x` was.
-    """
-    skip = _CONDITIONAL if certain else ()
-    pending = [root]
-    while pending:
-        node = pending.pop()
-        for name in _bound_here(node, source):
-            if not (certain and _is_derived(node, name, source)):
-                yield name, node.start_point[0] + 1
-        if node.type not in _NOT_THIS_NAMESPACE + skip:
-            pending += reversed([child for child in node.named_children if not guards.cover(child)])
-
-
-def _is_derived(node: Node, name: str, source: bytes) -> bool:
-    """Whether the assignment `node` reads `name` to make its new value."""
-    if node.type != "assignment":
-        return False
-    pending = [node.child_by_field_name("right")]
-    while pending:
-        current = pending.pop()
-        if current is None:
-            continue
-        if current.type == "identifier" and _node_text(current, source) == name:
-            return True
-        pending += _read_children(current)
-    return False
-
-
-def _read_children(node: Node) -> list[Node]:
-    """The children of `node` that can read a variable: not `a.x`'s or `f(x=1)`'s `x`."""
-    label = {"attribute": "attribute", "keyword_argument": "name"}.get(node.type)
-    skipped = None if label is None else node.child_by_field_name(label)
-    return [child for child in node.named_children if child != skipped]
-
-
-def _star_names(root: Node, source: bytes) -> tuple[str, ...] | None:
-    """`ParseResult.star_names`: the strings written into `__all__` at module level.
-
-    Read from `__all__ = [...]`, `__all__ += [...]` and `__all__.extend([...])`,
-    at the top level or inside an `if` or `try`.
-    """
-    writes: list[Node] = []
-    pending = [root]
-    while pending:
-        node = pending.pop()
-        if _writes_all(node, source):
-            writes.append(node)
-        elif node.type not in _NOT_THIS_NAMESPACE:
-            pending += reversed(node.named_children)
-    if not writes:
-        return None
-    return tuple(name for node in writes for name in _strings_under(node, source))
-
-
-def _writes_all(node: Node, source: bytes) -> bool:
-    if node.type in ("assignment", "augmented_assignment"):
-        target = node.child_by_field_name("left")
-    elif node.type == "call":
-        function = node.child_by_field_name("function")
-        is_attribute = function is not None and function.type == "attribute"
-        target = function.child_by_field_name("object") if is_attribute else None
-    else:
-        return False
-    return target is not None and _node_text(target, source) == "__all__"
-
-
-def _strings_under(node: Node, source: bytes) -> Iterator[str]:
-    pending = [node]
-    while pending:
-        current = pending.pop()
-        if current.type == "string":
-            value = str_value(current, source)
-            if value is not None:
-                yield value
-        else:
-            pending += reversed(current.named_children)
-
-
-def _bound_here(node: Node, source: bytes) -> list[str]:
-    """The names `node` itself binds, for the statement kinds `ImportRef` does not cover."""
-    if node.type in ("function_definition", "class_definition"):
-        name = node.child_by_field_name("name")
-        return [] if name is None else [_node_text(name, source)]
-    if node.type == "assignment" and node.child_by_field_name("right") is not None:
-        return _target_names(node.child_by_field_name("left"), source)
-    if node.type == "import_statement":
-        return [
-            _extract_module_name(child, source).partition(".")[0]
-            for child in node.children_by_field_name("name")
-            if child.type != "aliased_import"
-        ]
-    if node.type == "import_from_statement":
-        return [STAR_BINDING for child in node.named_children if child.type == "wildcard_import"]
-    return []
-
-
-def _target_names(node: Node | None, source: bytes) -> list[str]:
-    """The plain names an assignment target binds; `a.b = x` and `a[0] = x` bind none."""
-    if node is None:
-        return []
-    if node.type == "identifier":
-        return [_node_text(node, source)]
-    if node.type in ("pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern"):
-        return [name for child in node.named_children for name in _target_names(child, source)]
-    return []
-
-
-def _mark_import(refs: list[ImportRef], node, guards: Guards) -> list[ImportRef]:
-    """Flag the refs `type_checking` when `node` never runs, `deferred` when on call or lazily."""
-    marks = {"type_checking": guards.cover(node), "deferred": _is_deferred(node)}
+def _mark_import(refs: list[ImportRef], node, guards: Guards, source: bytes) -> list[ImportRef]:
+    """Flag the refs `type_checking` when `node` never runs, `deferred` when not on import."""
+    deferred = is_deferred(node, source)
+    marks = {"type_checking": guards.cover(node), "deferred": deferred}
     return [ref.model_copy(update=marks) for ref in refs]
-
-
-def _is_deferred(node) -> bool:
-    """True if `node` is inside a function or lambda body, or is a PEP 810 `lazy import`.
-
-    A class body runs at import time, so it does not defer. Unsure answers False,
-    so a doubtful import still counts as an import-time edge (#1191).
-    """
-    parent = node.parent
-    while parent is not None:
-        if parent.type in ("function_definition", "lambda"):
-            return True
-        parent = parent.parent
-    return _follows_lazy_marker(node)
-
-
-def _follows_lazy_marker(node) -> bool:
-    """The grammar leaves `lazy` as an ERROR node just before the import it modifies."""
-    if _is_first_in_block(node):
-        node = node.parent  # `if x:` then `lazy import y`: the marker precedes the block
-    marker = node.prev_named_sibling
-    if marker is None:
-        return False
-    return marker.type == "ERROR" and marker.text == b"lazy"
-
-
-def _is_first_in_block(node) -> bool:
-    return (
-        node.parent is not None and node.parent.type == "block" and node.prev_named_sibling is None
-    )
 
 
 def _handle_import(node, source: bytes) -> list[ImportRef]:
@@ -375,7 +220,7 @@ def _handle_import(node, source: bytes) -> list[ImportRef]:
     refs: list[ImportRef] = []
     line = node.start_point[0] + 1
     for child in node.children_by_field_name("name"):
-        module = _extract_module_name(child, source)
+        module = extract_module_name(child, source)
         if not module:
             continue
         alias = _extract_alias(child, source)
@@ -397,14 +242,14 @@ def _handle_from_import(node, source: bytes) -> list[ImportRef]:
     module_node = node.child_by_field_name("module_name")
     if module_node is None:
         return []
-    module_text = _extract_module_name(module_node, source)
+    module_text = extract_module_name(module_node, source)
     is_relative = module_node.type == "relative_import"
 
     name_nodes = node.children_by_field_name("name")
     imported: list[str] = []
     aliases: list[str | None] = []
     for n in name_nodes:
-        name = _extract_module_name(n, source)
+        name = extract_module_name(n, source)
         if not name:
             continue
         imported.append(name)
@@ -428,34 +273,6 @@ def _extract_alias(node, source: bytes) -> str | None:
     return _node_text(alias, source) if alias is not None else None
 
 
-def _extract_module_name(node: Node, source: bytes) -> str:
-    """The module name an import means, built from tokens so spacing and continuations
-    are ignored. Python reads an identifier in NFKC, so however the source composes
-    `pké`, it names one module (#1840).
-    """
-    name = _spelled_module_name(node, source)
-    return name if name.isascii() else unicodedata.normalize("NFKC", name)
-
-
-def _spelled_module_name(node: Node, source: bytes) -> str:
-    if node.type == "aliased_import":
-        inner = node.child_by_field_name("name")
-        return _spelled_module_name(inner, source) if inner is not None else ""
-    if node.type == "dotted_name":
-        return ".".join(
-            _node_text(child, source) for child in node.named_children if child.type == "identifier"
-        )
-    if node.type == "relative_import":
-        return "".join(
-            _spelled_module_name(child, source)
-            for child in node.named_children
-            if child.type in ("import_prefix", "dotted_name")
-        )
-    if node.type == "import_prefix":
-        return "." * sum(child.type == "." for child in node.children)
-    return _node_text(node, source)
-
-
 def _runtime_imports(
     call_nodes: list, imports: list[ImportRef], source: bytes, guards: Guards
 ) -> tuple[tuple[ImportRef, ...], tuple[OpaqueImport, ...]]:
@@ -463,7 +280,7 @@ def _runtime_imports(
     importers = _importer_spellings(imports)
     calls = [node for node in call_nodes if _is_import_call(node, importers, source)]
     read = [(node, _dynamic_import(node, source)) for node in calls]
-    refs = [_mark_import([ref], node, guards)[0] for node, ref in read if ref is not None]
+    refs = [_mark_import([ref], node, guards, source)[0] for node, ref in read if ref is not None]
     opaque = [_opaque_import(node, source) for node, ref in read if ref is None]
     return (
         tuple(sorted(refs, key=lambda ref: (ref.line, ref.module))),

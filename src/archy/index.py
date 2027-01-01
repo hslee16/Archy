@@ -70,7 +70,8 @@ from archy.state_paths import guard_cache_file
 # v15: `ParseResult.certain_bindings` (#1935): a v14 row would validate with none.
 # v16: `ParseResult.is_plain` and `has_literal_all` (#1936): a v15 row has neither.
 # v17: a star in a subscript no longer hides the imports after it (#1937): a v16 row can lack them.
-SCHEMA_VERSION = 17
+# v18: an import under the `__main__` guard is `deferred` (#1941): a v17 row says it is not.
+SCHEMA_VERSION = 18
 
 # A vacuum rewrites the live rows, so save it for a large cache whose pages are
 # mostly free. Below this floor the freelist is cheaper to reuse on later edits.
