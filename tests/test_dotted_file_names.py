@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from archy.graph import build_graph
 from archy.layers_config import load_config
 
@@ -36,10 +38,11 @@ def test_directory_names_and_a_leading_dot_are_left(tmp_path: Path) -> None:
     assert "app.v1.2..hidden%old" in build_graph(tmp_path).nodes
 
 
-def test_a_layer_pattern_can_name_the_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("pattern", ["app.settings%local", "run%local", "**.settings%local"])
+def test_a_layer_pattern_can_name_the_file(tmp_path: Path, pattern: str) -> None:
     config = tmp_path / "archy.yaml"
-    config.write_text('layers:\n  local: {modules: ["app.settings%local"]}\n')
+    config.write_text(f'layers:\n  local: {{modules: ["{pattern}"]}}\n')
 
     (layer,) = load_config(config).layers
 
-    assert layer.patterns == ("app.settings%local",)
+    assert layer.patterns == (pattern,)
