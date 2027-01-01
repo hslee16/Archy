@@ -40,6 +40,7 @@ def run_health(
         findings=report.findings,
         skipped=report.skipped,
         notes=report.notes,
+        shallow_history=report.shallow_history,
         suppressed=report.suppressed,
         since=report.since,
         since_removed=report.since_removed,
