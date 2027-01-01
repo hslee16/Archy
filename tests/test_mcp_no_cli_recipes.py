@@ -197,3 +197,61 @@ def test_a_baseline_that_is_no_object_is_refused_not_crashed_on(tmp_path: Path, 
     answer = _call("archy_dsm", {"path": str(root), "baseline_path": "before.json"})
 
     assert "is not a DSM snapshot" in answer["error"]
+
+
+@pytest.mark.parametrize("spelling", ["hard link", "nested"])
+def test_every_spelling_of_the_default_snapshot_names_the_mcp_tool(tmp_path: Path, spelling: str):
+    root = _project(tmp_path)
+    default = root / ".archy" / "baseline.json"
+    if spelling == "nested":
+        other = root / "pkg" / ".archy" / "baseline.json"
+        other.parent.mkdir(parents=True)
+        other.write_text("not json")
+    else:
+        default.parent.mkdir()
+        default.write_text("not json")
+        other = root / "linked.json"
+        other.hardlink_to(default)
+
+    answer = _call("archy_diff", {"path": str(root), "baseline": str(other)})
+
+    assert "`archy_snapshot`" in answer["error"]
+    assert _PERSON not in answer["error"]
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_a_stale_default_snapshot_is_not_a_persons_step(tmp_path: Path, explicit: bool):
+    root = _project(tmp_path)
+    (root / "pkg" / "b.py").write_text("from pkg import a\n")
+    (root / "pkg" / "a.py").write_text("from pkg import b\n")
+    default = root / ".archy" / "baseline.json"
+    _cli("snapshot", str(root), "--findings-only", "--out", str(default))
+    (root / "pkg" / "b.py").write_text("")
+    args = {"path": str(root)} | ({"baseline": ".archy/baseline.json"} if explicit else {})
+
+    note = _call("archy_diff", args)["stale_baseline"]["note"]
+
+    assert "`archy_snapshot`" in note
+    assert _PERSON not in note
+
+
+def test_strict_reason_says_the_persons_note_once(tmp_path: Path):
+    root = _project(tmp_path)
+    (root / "archy.yaml").write_text(
+        "layers:\n  low: {modules: [pkg.a]}\n  high: {modules: [pkg.b]}\n"
+        "forbid:\n  - {from: low, to: high}\n"
+    )
+    committed = root / "committed.json"
+    _cli("snapshot", str(root), "--findings-only", "--with-smells", "--out", str(committed))
+    held = json.loads(committed.read_text())
+    held["smells"]["detector"] = 0
+    committed.write_text(json.dumps({k: v for k, v in held.items() if k != "rules"}))
+
+    answer = _call(
+        "archy_diff",
+        {"path": str(root), "strict": True, "strict_smells": True, "baseline": "committed.json"},
+    )
+
+    assert answer["strict"]["smells_unchecked"], "the fixture needs an unchecked smell gate"
+    assert _PERSON in answer["strict"]["rules_hint"]
+    assert answer["strict"]["reason"].count(_PERSON) == 1

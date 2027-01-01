@@ -277,7 +277,7 @@ def _saying_how_to_pick_another_ref(report: DiffReport, root: Path) -> DiffRepor
 
 def _is_committed(root: Path, target: Path) -> bool:
     """Whether `target` is a file other than the one `archy_snapshot` writes."""
-    return target.resolve() != default_baseline_path(root).resolve()
+    return strict_baseline_problem(root, target, suggested=target) is None
 
 
 # Creating a committed baseline stays a CLI step for a person (#1963): an agent
@@ -349,11 +349,32 @@ def _for_mcp(text: str | None, *, committed: bool) -> str | None:
     return text.replace("`archy snapshot`", "`archy_snapshot`")
 
 
+def _noted_once(report: DiffReport | DiffErrorPayload) -> DiffReport | DiffErrorPayload:
+    """`report`, without the second person's note `strict.reason` would otherwise repeat.
+
+    `smells_unchecked` is copied from `smells.not_compared`, note and all, and
+    `reason` joins it to a `rules_hint` that already carries one.
+    """
+    strict = report.strict if isinstance(report, DiffReport) else None
+    if strict is None:
+        return report
+    unchecked = strict.smells_unchecked or ""
+    if _FOR_A_PERSON not in unchecked:
+        return report
+    if _FOR_A_PERSON not in (strict.rules_hint or ""):
+        return report
+    trimmed = unchecked.replace(f"\n{_FOR_A_PERSON}", "")
+    return report.model_copy(
+        update={"strict": strict.model_copy(update={"smells_unchecked": trimmed})}
+    )
+
+
 def _saying_who_runs_it(report: DiffReport, *, committed: bool) -> DiffReport:
     """`report`, with every baseline command it quotes put in the caller's terms."""
     changed: dict[str, object] = {}
     if stale := report.stale_baseline:
-        note = f"{stale.note}\n{_FOR_A_PERSON}"
+        who = _FOR_A_PERSON if committed else "Calling `archy_snapshot` rewrites that file."
+        note = f"{stale.note}\n{who}"
         changed["stale_baseline"] = stale.model_copy(update={"note": note})
     if smells := report.smells:
         why = _for_mcp(smells.not_compared, committed=committed)
@@ -361,7 +382,7 @@ def _saying_who_runs_it(report: DiffReport, *, committed: bool) -> DiffReport:
     if strict := report.strict:
         marked = {
             name: _for_mcp(getattr(strict, name), committed=committed)
-            for name in ("refused", "rules_hint", "smells_unchecked")
+            for name in ("refused", "rules_hint")
         }
         changed["strict"] = strict.model_copy(update=marked)
     return report.model_copy(update=changed)
@@ -432,7 +453,9 @@ def archy_diff(
     if baseline is not None:
         _inside_project(root, baseline, "baseline")
     report = run_diff(root, baseline=baseline, strict=strict, since=since)
-    return apply_strict_smells(report, strict=strict) if strict_smells else report
+    if not strict_smells:
+        return report
+    return _noted_once(apply_strict_smells(report, strict=strict))
 
 
 def archy_snapshot(path: str) -> SnapshotPayload:
