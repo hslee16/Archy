@@ -1,0 +1,133 @@
+"""`external: true`: a layer that means every third-party package (#1943)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.layers import LayerConfigError, load_config
+from archy.mcp_runs_check import run_check
+
+_CONFIG = (
+    "layers:\n"
+    "  domain: {modules: ['app.domain.**']}\n"
+    "  allowed: {modules: ['typing_extensions']}\n"
+    "  third_party: {external: true}\n"
+    "forbid:\n"
+    "  - {from: domain, to: third_party, reason: framework-free}\n"
+)
+_ALLOWED = "import json\nimport typing_extensions\nimport __future__\n"
+
+
+def _project(root: Path, source: str, config: str = _CONFIG) -> Path:
+    (root / "app" / "domain").mkdir(parents=True, exist_ok=True)
+    (root / "app" / "__init__.py").write_text("")
+    (root / "app" / "domain" / "__init__.py").write_text("")
+    (root / "app" / "domain" / "order.py").write_text(source)
+    (root / "archy.yaml").write_text(config)
+    return root
+
+
+def _invoke(*args: str) -> tuple[int, str]:
+    result = CliRunner().invoke(main, list(args))
+    return result.exit_code, result.output
+
+
+def test_every_third_party_import_is_refused_and_nothing_else(tmp_path: Path):
+    project = _project(tmp_path, _ALLOWED + "import sqlalchemy\nfrom httpx import get\n")
+    code, output = _invoke("check", str(project), "--format", "json")
+    payload = json.loads(output)
+    assert code == 1
+    assert [v["target"] for v in payload["violations"]] == ["httpx", "sqlalchemy"]
+    assert payload["coverage"]["layer_sizes"]["third_party"] == 2
+
+    wire = run_check(project, config_path=None).model_dump()
+    assert [v["target"] for v in wire["violations"]] == ["httpx", "sqlalchemy"]
+
+
+def test_the_stdlib_and_names_another_layer_claims_pass(tmp_path: Path):
+    project = _project(tmp_path, _ALLOWED)
+    code, output = _invoke("check", str(project))
+    assert code == 0, output
+
+
+@pytest.mark.import_linter
+def test_derived_contracts_follow_an_open_layer_transitively(tmp_path: Path):
+    project = _project(tmp_path, _ALLOWED + "from app import helper\n")
+    (project / "app" / "helper.py").write_text("import httpx\n")
+    assert _invoke("check", str(project))[0] == 0
+    code, output = _invoke("contracts", str(project))
+    assert code == 1, output
+    assert "httpx" in output
+
+
+@pytest.mark.import_linter
+def test_contracts_with_nothing_third_party_to_forbid(tmp_path: Path):
+    """As for any layer that matches nothing: said, not passed as verified."""
+    project = _project(tmp_path, _ALLOWED)
+    code, output = _invoke("contracts", str(project))
+    assert code == 1, output
+    assert "no module matched" in output
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        ("layers:\n  t: {external: false}\n", "external: true"),
+        ("layers:\n  t: {external: true, modules: ['a']}\n", "not both"),
+        ("layers:\n  a: {external: true}\n  b: {external: true}\n", "only one layer"),
+        (
+            "layers:\n  t: {external: true}\n  d: {modules: ['app.**']}\n"
+            "forbid:\n  - {from: t, to: d}\n",
+            "cannot be the source",
+        ),
+    ],
+)
+def test_an_open_layer_that_could_not_work_is_refused(tmp_path: Path, config: str, message: str):
+    (tmp_path / "archy.yaml").write_text(config)
+    with pytest.raises(LayerConfigError, match=message):
+        load_config(tmp_path / "archy.yaml", scan_root=tmp_path)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        _CONFIG.replace("{external: true}", "{modules: ['sqlalchemy']}"),
+        _CONFIG.replace("  third_party: {external: true}\n", "").split("forbid:")[0],
+    ],
+)
+def test_dropping_the_open_layer_is_a_weakened_rule(tmp_path: Path, changed: str):
+    project = _project(tmp_path, _ALLOWED)
+    baseline = str(project / "archy-baseline.json")
+    assert _invoke("snapshot", str(project), "--findings-only", "--out", baseline)[0] == 0
+    strict = ("diff", str(project), "--strict", "--baseline", baseline)
+    assert _invoke(*strict)[0] == 0
+    (project / "archy.yaml").write_text(changed)
+    code, output = _invoke(*strict)
+    assert code == 1, output
+    assert "third_party" in output
+
+
+def test_a_baselined_violation_is_still_governed(tmp_path: Path):
+    """The open layer must be filled before asking whether a rule was dropped."""
+    project = _project(tmp_path, "import httpx\n")
+    baseline = str(project / "archy-baseline.json")
+    assert _invoke("snapshot", str(project), "--findings-only", "--out", baseline)[0] == 0
+    code, output = _invoke("diff", str(project), "--strict", "--baseline", baseline)
+    assert code == 0, output
+
+
+def test_the_brief_says_the_layer_is_open(tmp_path: Path):
+    from archy.mcp_runs_diff import run_snapshot
+
+    project = _project(tmp_path, _ALLOWED)
+    layers = {
+        layer["name"]: layer
+        for layer in run_snapshot(project).model_dump()["invariant_brief"]["layers"]
+    }
+    assert layers["third_party"]["external"] is True
+    assert layers["domain"]["external"] is False

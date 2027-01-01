@@ -515,7 +515,11 @@ class RulesFingerprint(BaseModel):
         """The canonical rules of a loaded archy.yaml."""
         rules = cls.canonical(
             forbid=((rule.from_layer, rule.to_layer) for rule in config.forbid),
-            layers=((layer.name, layer.patterns) for layer in config.layers),
+            # An open layer has no patterns to record; this keeps dropping it a weakening.
+            layers=(
+                (layer.name, ("external: true",) if layer.external else layer.patterns)
+                for layer in config.layers
+            ),
             required=((rule.source, rule.must_reach, rule.within) for rule in config.required),
             exclude=config.excluded(),
             roots=config.roots,

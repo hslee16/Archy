@@ -1,9 +1,7 @@
 """Dotted-name glob matching: which layer a module belongs to.
 
 archy:owns        match_layer
-archy:mirrored-by _compile_pattern -> archy.layers, bench.q1b_layers_check,
-                  match_layer -> archy.diff, archy.layers, archy.layers_check,
-                  archy.simulate_move, archy.strict_coverage
+archy:mirrored-by _compile_pattern -> archy.layers, bench.q1b_layers_check
 """
 
 from __future__ import annotations

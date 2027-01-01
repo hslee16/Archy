@@ -78,6 +78,7 @@ from archy.layer_spec import is_floating_pattern
 from archy.layers_check import check_external_patterns
 from archy.layers_config import MAX_CONFIG_BYTES, load_config, refuse_unsafe_config
 from archy.layers_models import ForbidRule, LayerConfig
+from archy.layers_open import with_open_layers
 from archy.source_files import refusal, require_enterable
 
 if TYPE_CHECKING:
@@ -690,8 +691,9 @@ def _archy_yaml_to_user_options(
 
     config: LayerConfig = load_config(archy_yaml_path, scan_root=project_dir)
     _reject_floating_forbidden_layers(config)
-    pattern_roots = {root for layer in config.layers for root in _pattern_roots(layer.patterns)}
     internal_roots, external_graph = _scanned_roots(project_dir, config, graph)
+    config = with_open_layers(config, external_graph)
+    pattern_roots = {root for layer in config.layers for root in _pattern_roots(layer.patterns)}
     # An external root is one the SCANNED TREE does not contain, decided against
     # the tree and not guessed from the pattern's spelling (#527). import-linter
     # cannot take a package it cannot import as a root, which is what turned
