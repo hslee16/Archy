@@ -2,7 +2,8 @@
 
 archy:owns        Reexports, resolve_from_import, resolve_relative_import
 archy:mirrored-by Reexports -> archy.graph_assemble, archy.graph_reexports,
-                  archy.simulate_rewrite,
+                  archy.simulate_rewrite, _in_tests_home -> archy.conventions_collect,
+                  archy.graph_assemble,
                   _resolve_relative_base -> archy.graph_reexports,
                   archy.simulate_rewrite, _seen_by -> archy.conventions_collect,
                   archy.simulate_rewrite,
@@ -565,6 +566,19 @@ def _src_layout_base(module: str, internal_qualnames: set[str] | frozenset[str])
     if top in sys.stdlib_module_names or top in internal_qualnames:
         return module
     return f"src.{module}" if f"src.{top}" in internal_qualnames else module
+
+
+def _in_tests_home(written: str, home: str, names: set[str]) -> str:
+    """`written` as a file of a renamed member `tests` tree means it (#1932).
+
+    `tests.x` there is the member's own when `home` holds that, as a module or as the
+    folder of some; otherwise it is left as written, for a `tests/` at the root.
+    """
+    own = f"{home}.{written}"
+    if not home or written.split(".", 1)[0] != "tests":
+        return written
+    held = own in names or any(name.startswith(f"{own}.") for name in names)
+    return own if held else written
 
 
 def _absolute_import(

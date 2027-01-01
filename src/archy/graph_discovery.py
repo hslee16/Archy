@@ -462,9 +462,10 @@ def _rename_colliding_outsiders(modules: list[Module], resolved_root: Path) -> l
     """Give same-named files outside every package their scan-root-relative names (#1932).
 
     archy invents these names (`tests.test_core` in each member of a flat-layout
-    workspace) and nothing imports them, so a longer one costs nothing. A name shared
-    with a file inside a package is left for the refusal (#531). Only names that
-    collide change, so such a name can change when a second member joins the scan.
+    workspace). A member with a clash has its whole `tests` tree renamed, clashing or
+    not, so that the files there still find each other. A name shared with a file inside
+    a package is left for the refusal (#531). A tree with no clash keeps its names, so
+    they can change when a second member joins the scan.
     """
     by_name: dict[str, set[Path]] = {}
     for m in modules:
@@ -476,14 +477,29 @@ def _rename_colliding_outsiders(modules: list[Module], resolved_root: Path) -> l
         and all(p.is_relative_to(resolved_root) for p in paths)
         and not any(_is_in_a_package(p, resolved_root) for p in paths)
     }
-    return [
-        m.model_copy(
-            update={"qualname": ".".join(m.path.relative_to(resolved_root).with_suffix("").parts)}
-        )
-        if m.qualname in invented
-        else m
-        for m in modules
-    ]
+    if not invented:
+        return modules
+    clashing = {_tests_tree(m.path, resolved_root) for m in modules if m.qualname in invented}
+    clashing.discard(())
+    renamed = []
+    for m in modules:
+        tree = _tests_tree(m.path, resolved_root)
+        if m.qualname not in invented and (
+            tree not in clashing or _is_in_a_package(m.path, resolved_root)
+        ):
+            renamed.append(m)
+            continue
+        name = ".".join(m.path.relative_to(resolved_root).with_suffix("").parts)
+        renamed.append(m.model_copy(update={"qualname": name, "tests_home": ".".join(tree[:-1])}))
+    return renamed
+
+
+def _tests_tree(path: Path, resolved_root: Path) -> tuple[str, ...]:
+    """The folders down to the first `tests` one that holds the file, if any does."""
+    if not path.is_relative_to(resolved_root):
+        return ()
+    folders = path.relative_to(resolved_root).parts[:-1]
+    return folders[: folders.index("tests") + 1] if "tests" in folders else ()
 
 
 def _is_in_a_package(path: Path, resolved_root: Path) -> bool:

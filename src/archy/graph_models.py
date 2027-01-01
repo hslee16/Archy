@@ -146,6 +146,9 @@ class Module(BaseModel):
     aliases: tuple[str, ...] = ()
     # Why its source is never read (not a regular file, outside the scan, too large), else None.
     skipped: str | None = None
+    # Set on a file of a workspace member's `tests` tree that was renamed (#1932): the
+    # dotted path of the member, whose own `tests.x` the file means by that name.
+    tests_home: str = ""
 
 
 def effective_max_modules(configured: int | None) -> int | None:
