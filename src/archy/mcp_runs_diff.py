@@ -461,6 +461,8 @@ def archy_diff(
     baseline_path: BaselineAlias = None,
 ) -> DiffReport | DiffErrorPayload:
     root = _project_dir(path)
+    if baseline_path is not None:
+        _inside_project(root, baseline_path, "baseline_path")
     baseline = take_alias(("baseline", "baseline_path"), baseline, baseline_path, None)
     if baseline is not None:
         _inside_project(root, baseline, "baseline")

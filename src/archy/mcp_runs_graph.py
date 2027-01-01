@@ -656,6 +656,8 @@ def archy_impact(
     root = _project_dir(path)
     validate_impact_mode(mode)
     require_alias_bound("focus_depth", focus_depth, 1)
+    unread = focus_depth is not None and mode != "affected"
+    refuse_unused({"focus_depth": unread}, needs="mode='affected'")
     depth = take_alias(("depth", "focus_depth"), depth, focus_depth, None)
     require_mode_arguments(
         mode,
@@ -693,6 +695,8 @@ def archy_graph(
     focus_depth: FocusDepthAlias = None,
 ) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
     require_alias_bound("focus_depth", focus_depth, 0)
+    unread = focus_depth not in (None, 2) and not focus
+    refuse_unused({"focus_depth": unread}, needs="focus=[...]")
     depth = take_alias(("depth", "focus_depth"), depth, focus_depth, 2)
     return run_graph(
         _project_dir(path),
@@ -729,8 +733,11 @@ def archy_dsm(
     depth: DepthAlias = None,
 ) -> DSMSummary | DSM | DSMDiff | DSMTooLargePayload | DSMErrorPayload:
     root = _project_dir(path)
+    if baseline is not None:
+        _inside_project(root, baseline, "baseline")
     baseline_path = take_alias(("baseline_path", "baseline"), baseline_path, baseline, None)
     require_alias_bound("depth", depth, 0)
+    refuse_unused({"depth": depth not in (None, 1) and focus is None}, needs="focus=<module>")
     focus_depth = take_alias(("focus_depth", "depth"), focus_depth, depth, 1)
     if baseline_path is not None:
         _inside_project(root, baseline_path, "baseline_path")

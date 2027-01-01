@@ -126,6 +126,12 @@ def test_an_alias_answers_as_the_name_does(
         ("archy_dsm", {"focus": "pkg.a", "depth": -1}, "depth must be >= 0"),
         ("archy_dsm", {"focus": ["pkg.a", "pkg.b"]}, "focus takes one module here; got 2"),
         ("archy_dsm", {"focus": []}, "focus takes one module here; got 0"),
+        # A refusal names the argument the caller passed.
+        ("archy_graph", {"focus_depth": 1}, "focus_depth needs focus"),
+        ("archy_impact", {"files": ["pkg.a"], "focus_depth": 2}, "focus_depth needs mode"),
+        ("archy_dsm", {"depth": 2}, "depth needs focus"),
+        ("archy_dsm", {"baseline": "/etc/hosts"}, "baseline must be a path inside"),
+        ("archy_diff", {"baseline_path": "/etc/hosts"}, "baseline_path must be a path inside"),
     ],
 )
 def test_two_values_for_one_thing_are_refused(
