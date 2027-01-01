@@ -12,7 +12,8 @@ files, gitignored files and submodule contents, all of which the current scan re
 just the project folder, so a config or package above the project still resolves.
 
 archy:owns        RefScanError, checkout_at, without_checkout
-archy:mirrored-by RefScanError -> archy.diff_since, archy.score_compare
+archy:mirrored-by RefScanError -> archy.cli_history, archy.diff_since,
+                  archy.score_compare
 """
 
 from __future__ import annotations

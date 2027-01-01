@@ -56,6 +56,7 @@ from archy.diff import (
 from archy.diff_models import depth_moved
 from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
+from archy.gitcheckout import RefScanError
 from archy.graph import _parse_project
 from archy.graph_assemble import (
     assemble_graph,
@@ -64,6 +65,7 @@ from archy.graph_assemble import (
     zero_modules_reason,
 )
 from archy.graph_discovery import unmatched_excludes
+from archy.graph_models import ScanTooLargeError
 from archy.history import append as append_history
 from archy.history import (
     commit_timestamp,
@@ -509,6 +511,12 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
         )
     try:
         return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
+    except RefScanError as exc:
+        if isinstance(exc.__cause__, ScanTooLargeError):
+            # Only blame the ref for exceeding the scan limit if the working
+            # tree can be scanned. Its own refusal goes to the group handler.
+            _load_graph_pair(path)
+        raise Refusal(str(exc)) from exc
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 
