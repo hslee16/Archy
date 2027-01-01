@@ -27,6 +27,7 @@ from archy.history import (
     record_warning,
     row_from_score,
     score_gate,
+    seed_advice,
 )
 from archy.layers_check import (
     compute_coverage,
@@ -282,9 +283,14 @@ def _refuse_empty_score(path: Path, graph: nx.DiGraph, *, record: bool, strict: 
 def _score_gate(
     history_path: Path, current: float, tolerance: float, *, internal_only: bool, record: bool
 ) -> ScoreGate:
-    return ScoreGate(
-        **score_gate(history_path, current, tolerance, internal_only=internal_only, record=record)
+    gate = score_gate(history_path, current, tolerance, internal_only=internal_only, record=record)
+    # The CLI command is not something an MCP caller can run (#1963).
+    gate["reason"] = gate["reason"].replace(
+        seed_advice(history_path, internal_only=internal_only),
+        f"Call `archy_score` with `record=true` (internal_only={str(internal_only).lower()}) "
+        "to seed the baseline.",
     )
+    return ScoreGate(**gate)
 
 
 def _resolve_optional(root: Path, value: str | None, name: str) -> Path | None:

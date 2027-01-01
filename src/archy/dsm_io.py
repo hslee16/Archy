@@ -80,6 +80,12 @@ def dsm_from_dict(payload: dict[str, object]) -> DSM:
     )
 
 
+_HOW_TO_WRITE_ONE = (
+    "write one with `archy dsm --format json`, or save what `archy_dsm` returns "
+    'with response_format="full"'
+)
+
+
 def write_dsm(dsm: DSM, path: Path) -> None:
     import json
 
@@ -99,15 +105,22 @@ def read_dsm(path: Path) -> DSM | None:
     if not exists_or_refuse(path):
         return None
     if path.is_dir():
-        raise ValueError(
-            f"{path} is a directory, not a DSM snapshot (write one with `archy dsm --format json`)"
-        )
+        raise ValueError(f"{path} is a directory, not a DSM snapshot ({_HOW_TO_WRITE_ONE})")
     saved = read_saved(path)
     try:
-        return dsm_from_dict(reject_forging_strings(path, json.loads(saved)))
+        loaded = json.loads(saved)
+        # An MCP client may save the `structuredContent` wrapper, `{"result": ...}`.
+        return dsm_from_dict(reject_forging_strings(path, loaded.get("result", loaded)))
     except UnsafeStatePathError:
         raise  # already says why
-    except (ValueError, RecursionError, KeyError, TypeError, ValidationError) as exc:
+    except (
+        ValueError,
+        RecursionError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        ValidationError,
+    ) as exc:
         raise _not_a_snapshot(path, exc) from exc
 
 
@@ -117,6 +130,4 @@ def _not_a_snapshot(path: Path, exc: Exception) -> ValueError:
         reason = f"missing {missing!r}"
     else:
         reason = str(exc)
-    return ValueError(
-        f"{path} is not a DSM snapshot (write one with `archy dsm --format json`): {reason}"
-    )
+    return ValueError(f"{path} is not a DSM snapshot ({_HOW_TO_WRITE_ONE}): {reason}")

@@ -214,6 +214,13 @@ def test_cycle_closing_edge_reaches_dsm_and_simulate_tools(
     ]
 
 
+# What a refused DSM baseline tells either caller to do (#1963).
+_HOW = (
+    "write one with `archy dsm --format json`, or save what `archy_dsm` returns "
+    'with response_format="full"'
+)
+
+
 def _assert_baseline_refused(project: Path, baseline: Path, message: str) -> None:
     result = _dsm(project, baseline_path=str(baseline))
 
@@ -249,8 +256,7 @@ def test_dsm_refuses_invalid_cell(acyclic_project: Path, field: str, value: obje
     _assert_baseline_refused(
         acyclic_project,
         baseline,
-        f"{baseline} is not a DSM snapshot (write one with `archy dsm --format json`): "
-        f"cell 1: {reason}",
+        f"{baseline} is not a DSM snapshot ({_HOW}): cell 1: {reason}",
     )
 
 
@@ -261,8 +267,7 @@ def test_dsm_bad_baseline_returns_error_on_the_wire(acyclic_project: Path, tmp_p
     _assert_baseline_refused(
         acyclic_project,
         baseline,
-        f"{baseline} is not a DSM snapshot (write one with `archy dsm --format json`): "
-        "Expecting value: line 1 column 1 (char 0)",
+        f"{baseline} is not a DSM snapshot ({_HOW}): Expecting value: line 1 column 1 (char 0)",
     )
 
 
@@ -307,7 +312,7 @@ def test_dsm_directory_baseline_returns_error_on_the_wire(acyclic_project: Path,
     _assert_baseline_refused(
         acyclic_project,
         baseline,
-        f"{baseline} is a directory, not a DSM snapshot (write one with `archy dsm --format json`)",
+        f"{baseline} is a directory, not a DSM snapshot ({_HOW})",
     )
 
 

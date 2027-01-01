@@ -25,6 +25,7 @@ from archy.diff import (
     default_baseline_path,
     missing_baseline_hint,
     read_snapshot,
+    ref_remedy,
     strict_baseline_problem,
     strict_verdict,
     take_snapshot,
@@ -258,7 +259,28 @@ def _diff_at_ref(
     compared = compared.model_copy(update={"report": report})
     if not strict:
         return compared.report
-    return _with_strict(compared, target=None, label=since)
+    refused = _with_strict(compared, target=None, label=since)
+    return _saying_how_to_pick_another_ref(refused, path)
+
+
+def _saying_how_to_pick_another_ref(report: DiffReport, root: Path) -> DiffReport:
+    """`report`, with a refusal's `archy diff --since` recipe as the MCP call."""
+    if report.strict is None or report.strict.refused is None:
+        return report
+    refused = report.strict.refused.replace(
+        ref_remedy(root), "archy_diff(strict=true, since=<another ref>)"
+    )
+    return report.model_copy(
+        update={"strict": report.strict.model_copy(update={"refused": refused})}
+    )
+
+
+# Creating a committed baseline stays a CLI step for a person (#1963): an agent
+# that could rewrite it could grandfather its own finding.
+_FOR_A_PERSON = (
+    "That command is a CLI step for a person, who commits the file; `since` (a git "
+    "ref, `HEAD` for the uncommitted work) needs no file."
+)
 
 
 def _require_strict_baseline(path: Path, baseline: str | None, target: Path) -> None:
@@ -271,10 +293,11 @@ def _require_strict_baseline(path: Path, baseline: str | None, target: Path) -> 
         raise ValueError(
             "strict=True needs `baseline`: a committed file such as "
             f"archy-baseline.json, created with `{create_baseline_command(path, suggested)}`. "
-            "It never reads .archy/baseline.json, which archy_snapshot overwrites."
+            "It never reads .archy/baseline.json, which archy_snapshot overwrites. "
+            f"{_FOR_A_PERSON}"
         )
     if problem := strict_baseline_problem(path, target, suggested=suggested):
-        raise ValueError(problem)
+        raise ValueError(f"{problem} {_FOR_A_PERSON}")
 
 
 def _baseline_file(
@@ -297,10 +320,27 @@ def _baseline_file(
         # A relative `baseline` resolves against `path` here, unlike the
         # CLI's cwd; say so, or the hint creates a second, drifting file.
         hint = missing_baseline_hint(path, target, committed=True)
-        return DiffErrorPayload(error=f"{hint} (`baseline` is resolved relative to `path`.)")
+        return DiffErrorPayload(
+            error=f"{hint} (`baseline` is resolved relative to `path`.) {_FOR_A_PERSON}"
+        )
     return DiffErrorPayload(
         error=f"no baseline at {target}; call archy_snapshot first to capture one."
     )
+
+
+def _mark_command(refused: str) -> str:
+    return f"{refused} {_FOR_A_PERSON}" if "archy snapshot " in refused else refused
+
+
+def _saying_who_runs_it(report: DiffReport) -> DiffReport:
+    """`report`, with each baseline command it quotes marked as a person's step."""
+    changed: dict[str, object] = {}
+    if stale := report.stale_baseline:
+        note = f"{stale.note}. {_FOR_A_PERSON}"
+        changed["stale_baseline"] = stale.model_copy(update={"note": note})
+    if (strict := report.strict) and strict.refused:
+        changed["strict"] = strict.model_copy(update={"refused": _mark_command(strict.refused)})
+    return report.model_copy(update=changed)
 
 
 def run_diff(
@@ -316,8 +356,8 @@ def run_diff(
     snapshot, target = stored
     compared = _compare(path, snapshot, target=target)
     if not strict:
-        return compared.report
-    return _with_strict(compared, target=target, label=baseline or str(target))
+        return _saying_who_runs_it(compared.report)
+    return _saying_who_runs_it(_with_strict(compared, target=target, label=baseline or str(target)))
 
 
 def apply_strict_smells(
