@@ -61,12 +61,13 @@ as no content at all. tests/test_mcp_*.py lock the whole contract.
 archy maps failures onto MCP's two error mechanisms (2025-06-18 server spec)
 with one convention, so an agent has a single recovery contract:
 
-1. **Protocol error (JSON-RPC, SDK-handled):** unknown tool, or a missing
-   / mistyped required argument. The framework rejects the call; archy does
-   nothing.
+1. **SDK-rejected call -> `isError:true`:** unknown tool, or a missing /
+   mistyped required argument. The framework answers before archy runs, as a
+   tool result rather than a JSON-RPC error.
 2. **Usage error -> `isError:true` (raise):** an invalid argument *value* (e.g.
    `response_format='xml'`, `last_n=0`, `min_risk>1`, `strict_tolerance` outside
-   `[0, 1]`), a project `path` that is
+   `[0, 1]`), arguments that contradict each other, a git ref that is not a
+   commit, a project `path` that is
    not an existing directory (`_project_dir`, same rule as the CLI's
    `click.Path(exists=True, file_okay=False)`), a *malformed* `archy.yaml`
    (`LayerConfigError` from `load_config`), or a project over the scan ceiling
