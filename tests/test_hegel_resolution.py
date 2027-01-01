@@ -374,7 +374,8 @@ def summarise(edge: dict) -> dict:
         "names": None if None in edge["names"] else sorted(set(edge["names"])),
         "is_relative": edge["relative"],
         "type_checking_only": type_checking_only,
-        "deferred": (not type_checking_only) and all(c in ("def", "guard") for c in edge["contexts"]),
+        "deferred": (not type_checking_only)
+        and all(c in ("def", "guard") for c in edge["contexts"]),
     }
 
 
