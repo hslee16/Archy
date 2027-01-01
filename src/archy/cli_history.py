@@ -66,8 +66,8 @@ from archy.graph_assemble import (
 )
 from archy.graph_discovery import unmatched_excludes
 from archy.graph_models import ScanTooLargeError, internal_module_count
-from archy.history import append as append_history
 from archy.history import (
+    _strict_record_skipped,
     commit_timestamp,
     git_metadata,
     read_with_skipped,
@@ -76,6 +76,7 @@ from archy.history import (
     row_to_dict,
     score_gate,
 )
+from archy.history import append as append_history
 from archy.layers_config import discover_config
 from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
@@ -184,9 +185,10 @@ def score(
     )
 
     gate_view = None if gate is None else _GateView(gate=gate, strict_tolerance=strict_tolerance)
-    record = record and not _gate_failed(gate)
+    record_skipped = _strict_record_skipped(record, _gate_failed(gate))
+    record = record and record_skipped is None
     context = _git_for_record(path, g.graph, record)
-    _echo_score(s, gate_view, fmt=fmt, graph=g)
+    _echo_score(s, gate_view, fmt=fmt, graph=g, record_skipped=record_skipped)
     if record:
         _record_score(s, history_path, context, internal_only=internal_only)
     if _gate_failed(gate):
@@ -243,6 +245,7 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
         payload["depth_chain"] = _depth_chain_json(find_depth_chain(graph))
         payload["comparison"] = comparison.model_dump(mode="json")
         payload["record_warning"] = None  # --compare-to never records
+        payload["record_skipped"] = None
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
     elif fmt == "markdown":
         click.echo(_compare_to_markdown(comparison))
@@ -278,7 +281,7 @@ class _GateView(BaseModel):
         return _gate_to_text(self.gate, self.strict_tolerance)
 
 
-def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
+def _echo_score(s, gate: _GateView | None, *, fmt: str, graph, record_skipped: str | None) -> None:
     """`graph` is the scanned one `s` was computed from."""
     scan = graph.graph
     caveats = scan_caveats(graph)
@@ -294,6 +297,7 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
         payload["unmatched_excludes"] = list(unmatched_excludes(root, **graph_kwargs(root)))
         payload["depth_chain"] = _depth_chain_json(depth_chain)
         payload["record_warning"] = scan.get("record_warning")
+        payload["record_skipped"] = record_skipped
         if gate is not None:
             payload["gate"] = gate.as_dict()
         click.echo(json.dumps(payload, indent=2, sort_keys=True))

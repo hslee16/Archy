@@ -368,12 +368,14 @@ def facts_of(module: str, statements: list[tuple[str, str]], prefix: str) -> lis
 
 
 def summarise(edge: dict) -> dict:
+    type_checking_only = all(c == "guard" for c in edge["contexts"])
     return {
         "lines": sorted(edge["statements"]),
         "names": None if None in edge["names"] else sorted(set(edge["names"])),
         "is_relative": edge["relative"],
-        "type_checking_only": all(c == "guard" for c in edge["contexts"]),
-        "deferred": all(c == "def" for c in edge["contexts"]),
+        "type_checking_only": type_checking_only,
+        "deferred": "def" in edge["contexts"]
+        and all(c in ("def", "guard") for c in edge["contexts"]),
     }
 
 

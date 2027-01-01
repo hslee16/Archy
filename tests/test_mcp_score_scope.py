@@ -101,15 +101,17 @@ def test_legacy_fallback_is_explicit_and_latest(scoped_project: Path):
 def test_a_strict_drop_is_compared_with_its_scope_and_not_recorded(scoped_project: Path, mcp: bool):
     _seed(scoped_project, [(True, 0.1), (True, 0.99), (False, 0.2)])
     if mcp:
-        gate = run_score(
+        payload = run_score(
             scoped_project, internal_only=True, record=True, strict=True, strict_tolerance=0.0
-        ).model_dump()["gate"]
+        ).model_dump()
     else:
         result = CliRunner().invoke(
             main, ["score", str(scoped_project), "--strict", "--record", "--format", "json"]
         )
         assert result.exit_code == 1
-        gate = json.loads(result.output)["gate"]
+        payload = json.loads(result.output)
+    gate = payload["gate"]
+    assert payload["record_skipped"] == "the strict gate failed"
     assert gate["previous"] == 0.99 and gate["passed"] is False
     rows = read(scoped_project / ".archy" / "history.jsonl")
     assert [r.overall for r in rows] == [0.1, 0.99, 0.2]
