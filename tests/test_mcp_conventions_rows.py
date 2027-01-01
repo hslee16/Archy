@@ -242,14 +242,17 @@ def _report(**sections: object) -> RankedConventions:
 
 
 def test_every_uncensused_section_is_cut_to_top_n():
-    gap = ExportGap(export_module="m", family="F", exported=1, defined=9, missing=("n",))
-    doc = DocGap(doc_root="d", family="F", documented=1, defined=9, missing=("n",))
+    names = _names("n", 12)
+    gap = ExportGap(export_module="m", family="F", exported=1, defined=13, missing=names)
+    doc = DocGap(doc_root="d", family="F", documented=1, defined=13, missing=names)
     report = _report(gates=_gates(5), errors=_gates(5), export_gaps=(gap,) * 5, doc_gaps=(doc,) * 5)
 
     cut = report.bounded()
 
     assert (len(cut.gates), len(cut.errors)) == (2, 2)
     assert (len(cut.export_gaps), len(cut.doc_gaps)) == (2, 2)
+    assert (len(cut.export_gaps[0].missing), cut.export_gaps[0].missing_omitted) == (10, 2)
+    assert (len(cut.doc_gaps[0].missing), cut.doc_gaps[0].missing_omitted) == (10, 2)
 
 
 def test_gate_modules_are_bounded_and_counted():
