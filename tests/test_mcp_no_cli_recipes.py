@@ -131,3 +131,69 @@ def test_a_refused_ref_names_the_mcp_call(tmp_path: Path):
 
     assert "archy_diff(strict=true, since=<another ref>)" in answer["strict"]["reason"]
     assert "archy diff " not in answer["strict"]["reason"]
+
+
+def test_an_unreadable_committed_baseline_says_a_person_remakes_it(tmp_path: Path):
+    root = _project(tmp_path)
+    (root / "committed.json").write_text("not json")
+
+    answer = _call("archy_diff", {"path": str(root), "baseline": "committed.json"})
+
+    assert _PERSON in answer["error"]
+
+
+def test_an_unreadable_snapshot_names_the_mcp_tool(tmp_path: Path):
+    root = _project(tmp_path)
+    (root / ".archy").mkdir()
+    (root / ".archy" / "baseline.json").write_text("not json")
+
+    answer = _call("archy_diff", {"path": str(root)})
+
+    assert "re-run `archy_snapshot`" in answer["error"]
+    assert _PERSON not in answer["error"]
+
+
+def test_a_baseline_with_no_rules_fingerprint_says_a_person_remakes_it(tmp_path: Path):
+    root = _project(tmp_path)
+    (root / "archy.yaml").write_text(
+        "layers:\n  low: {modules: [pkg.a]}\n  high: {modules: [pkg.b]}\n"
+        "forbid:\n  - {from: low, to: high}\n"
+    )
+    committed = root / "committed.json"
+    _cli("snapshot", str(root), "--findings-only", "--with-smells", "--out", str(committed))
+    held = json.loads(committed.read_text())
+    assert "rules" in held, "the fixture needs a fingerprint to drop"
+    committed.write_text(json.dumps({k: v for k, v in held.items() if k != "rules"}))
+
+    answer = _call("archy_diff", {"path": str(root), "strict": True, "baseline": "committed.json"})
+
+    assert "archy snapshot" in answer["strict"]["rules_hint"]
+    assert _PERSON in answer["strict"]["rules_hint"]
+
+
+def test_a_baseline_from_another_smell_detector_says_a_person_remakes_it(tmp_path: Path):
+    root = _project(tmp_path)
+    committed = root / "committed.json"
+    _cli("snapshot", str(root), "--findings-only", "--with-smells", "--out", str(committed))
+    held = json.loads(committed.read_text())
+    assert held["smells"]["detector"], "the fixture needs a detector version to change"
+    held["smells"]["detector"] = 0
+    committed.write_text(json.dumps(held))
+
+    answer = _call(
+        "archy_diff",
+        {"path": str(root), "strict": True, "strict_smells": True, "baseline": "committed.json"},
+    )
+
+    assert _PERSON in answer["smells"]["not_compared"]
+    assert answer["strict"]["smells_unchecked"].count(_PERSON) == 1
+
+
+@pytest.mark.parametrize("saved", ["[]", "5", '"x"', "null", '{"result": 5}'])
+def test_a_baseline_that_is_no_object_is_refused_not_crashed_on(tmp_path: Path, saved: str):
+    root = _project(tmp_path)
+    (root / "before.json").write_text(saved)
+
+    answer = _call("archy_dsm", {"path": str(root), "baseline_path": "before.json"})
+
+    assert "is not a DSM snapshot" in answer["error"]

@@ -275,11 +275,17 @@ def _saying_how_to_pick_another_ref(report: DiffReport, root: Path) -> DiffRepor
     )
 
 
+def _is_committed(root: Path, target: Path) -> bool:
+    """Whether `target` is a file other than the one `archy_snapshot` writes."""
+    return target.resolve() != default_baseline_path(root).resolve()
+
+
 # Creating a committed baseline stays a CLI step for a person (#1963): an agent
 # that could rewrite it could grandfather its own finding.
 _FOR_A_PERSON = (
-    "That command is a CLI step for a person, who commits the file; `since` (a git "
-    "ref, `HEAD` for the uncommitted work) needs no file."
+    "That command is a CLI step for a person, who commits the file; in a git "
+    "repository with a commit, `since` (a ref, `HEAD` for the uncommitted work) "
+    "needs no file."
 )
 
 
@@ -313,7 +319,8 @@ def _baseline_file(
     try:
         snapshot = read_snapshot(target)
     except ValueError as exc:
-        return DiffErrorPayload(error=str(exc))
+        said = _for_mcp(str(exc), committed=_is_committed(path, target))
+        return DiffErrorPayload(error=said or str(exc))
     if snapshot is not None:
         return snapshot, target
     if baseline is not None:
@@ -328,18 +335,35 @@ def _baseline_file(
     )
 
 
-def _mark_command(refused: str) -> str:
-    return f"{refused} {_FOR_A_PERSON}" if "archy snapshot " in refused else refused
+def _for_mcp(text: str | None, *, committed: bool) -> str | None:
+    """`text`, with any `archy snapshot` it quotes made something the caller can act on.
+
+    A committed baseline is a person's to rewrite; the default snapshot is the
+    one `archy_snapshot` writes.
+    """
+    if text is None or "archy snapshot" not in text:
+        return text
+    if committed:
+        # On its own line, so a copied command does not pick up the words after it.
+        return f"{text}\n{_FOR_A_PERSON}"
+    return text.replace("`archy snapshot`", "`archy_snapshot`")
 
 
-def _saying_who_runs_it(report: DiffReport) -> DiffReport:
-    """`report`, with each baseline command it quotes marked as a person's step."""
+def _saying_who_runs_it(report: DiffReport, *, committed: bool) -> DiffReport:
+    """`report`, with every baseline command it quotes put in the caller's terms."""
     changed: dict[str, object] = {}
     if stale := report.stale_baseline:
-        note = f"{stale.note}. {_FOR_A_PERSON}"
+        note = _for_mcp(stale.note, committed=True)
         changed["stale_baseline"] = stale.model_copy(update={"note": note})
-    if (strict := report.strict) and strict.refused:
-        changed["strict"] = strict.model_copy(update={"refused": _mark_command(strict.refused)})
+    if smells := report.smells:
+        why = _for_mcp(smells.not_compared, committed=committed)
+        changed["smells"] = smells.model_copy(update={"not_compared": why})
+    if strict := report.strict:
+        marked = {
+            name: _for_mcp(getattr(strict, name), committed=committed)
+            for name in ("refused", "rules_hint", "smells_unchecked")
+        }
+        changed["strict"] = strict.model_copy(update=marked)
     return report.model_copy(update=changed)
 
 
@@ -355,9 +379,12 @@ def run_diff(
         return stored
     snapshot, target = stored
     compared = _compare(path, snapshot, target=target)
-    if not strict:
-        return _saying_who_runs_it(compared.report)
-    return _saying_who_runs_it(_with_strict(compared, target=target, label=baseline or str(target)))
+    report = (
+        _with_strict(compared, target=target, label=baseline or str(target))
+        if strict
+        else compared.report
+    )
+    return _saying_who_runs_it(report, committed=_is_committed(path, target))
 
 
 def apply_strict_smells(
