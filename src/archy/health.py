@@ -25,11 +25,10 @@ listed in ``skipped`` with the reason and is left out of every total; it is neve
 counted as clean.
 
 archy:owns        FileFindings, FileHealth, HealthReport, compute_health,
-                  file_findings, function_findings, limits_for, python_files,
-                  refuse_dead_sections, worst
+                  file_findings, findings_in, function_findings, limits_for,
+                  python_files, refuse_dead_sections, worst
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health,
-                  file_findings -> archy.smell_diff, bench.health_parity,
                   python_files -> archy.diff_since, archy.smell_diff,
                   worst -> archy.cli_health, archy.mcp_runs_health
 """
@@ -41,7 +40,7 @@ import io
 import math
 import os
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import NamedTuple
 
@@ -361,7 +360,8 @@ class FileFindings(BaseModel):
     notes: tuple[str, ...] = ()
 
 
-def _measures(fn: Function, lines: list[str], is_method: bool, limits: Thresholds) -> tuple:
+def _measures(fn: Function, is_method: bool, scan: _FileScan) -> tuple:
+    lines, limits = scan.lines, scan.limits
     return (
         (
             SMELL_ARGUMENTS,
@@ -379,7 +379,7 @@ def _measures(fn: Function, lines: list[str], is_method: bool, limits: Threshold
         ),
         (
             SMELL_COMPLEX_METHOD,
-            cs_cyclomatic(fn),
+            scan.cyclomatic[fn],
             limits.min_cyclomatic,
             "cyclomatic complexity",
         ),
@@ -394,6 +394,7 @@ class _FileScan(NamedTuple):
     lines: list[str]
     limits: Thresholds
     own_directives: dict[int, str]
+    cyclomatic: dict[Function, int]
 
 
 class _FunctionScan(NamedTuple):
@@ -414,7 +415,7 @@ def _function_scan(name: str, fn: Function, is_method: bool, scan: _FileScan) ->
     kept: list[Finding] = []
     suppressed: list[Finding] = []
     flagged: set[str] = set()
-    for smell, value, threshold, unit in _measures(fn, scan.lines, is_method, limits):
+    for smell, value, threshold, unit in _measures(fn, is_method, scan):
         if value < threshold or smell in limits.disabled:
             continue
         finding = Finding(
@@ -436,9 +437,9 @@ def _function_scan(name: str, fn: Function, is_method: bool, scan: _FileScan) ->
     return _FunctionScan(kept, suppressed, {d.line for d in above}, notes)
 
 
-def _module_findings(tree: ast.Module, path: str, limits: Thresholds) -> list[Finding]:
+def _module_findings(counts: Collection[int], path: str, limits: Thresholds) -> list[Finding]:
     """The findings about the file as a whole. No comment suppresses one."""
-    mean = None if SMELL_OVERALL in limits.disabled else mean_complexity(tree)
+    mean = None if SMELL_OVERALL in limits.disabled else mean_complexity(counts)
     if mean is None or mean <= limits.max_mean_cyclomatic:
         return []
     return [
@@ -468,11 +469,19 @@ def file_findings(
     sits above no function, or follows code on its line, is named in `notes`, and
     directive-shaped text inside a string is not a directive at all.
     """
+    return findings_in(parse_python(source), source, path, thresholds)
+
+
+def findings_in(
+    tree: ast.Module, source: str, path: str, thresholds: Thresholds | None = None
+) -> FileFindings:
+    """`file_findings` for a caller that has already parsed `source` into `tree`."""
     limits = thresholds or Thresholds()
-    tree = parse_python(source)
     lines = _physical_lines(source)
     directives = directives_in(source, SMELLS, path)
-    kept = _module_findings(tree, path, limits)
+    functions = list(module_functions(tree))
+    cyclomatic = {fn: cs_cyclomatic(fn) for _, fn, _ in functions}
+    kept = _module_findings(cyclomatic.values(), path, limits)
     suppressed: list[Finding] = []
     notes = [
         f"{path}:{n}: disable={smell} does nothing; "
@@ -481,8 +490,9 @@ def file_findings(
         if smell == SMELL_OVERALL
     ]
     used: set[int] = set()
-    for name, fn, is_method in module_functions(tree):
-        found = _function_scan(name, fn, is_method, _FileScan(path, lines, limits, directives.own))
+    scan = _FileScan(path, lines, limits, directives.own, cyclomatic)
+    for name, fn, is_method in functions:
+        found = _function_scan(name, fn, is_method, scan)
         kept.extend(found.kept)
         suppressed.extend(found.suppressed)
         notes.extend(found.notes)

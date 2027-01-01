@@ -32,7 +32,7 @@ from archy.health import (
     _config_base,
     _config_project,
     _config_relative,
-    file_findings,
+    findings_in,
     limits_for,
     python_files,
     refuse_dead_sections,
@@ -176,11 +176,12 @@ def _source_records(key: _SourceKey, rel: str, limits: Thresholds) -> tuple[Smel
     # Only a miss runs this, with the key object it was just called with.
     source, key.text = key.text, None
     assert source is not None
-    found = file_findings(source, rel, limits)
+    tree = parse_python(source)
+    found = findings_in(tree, source, rel, limits)
     if not (found.kept or found.suppressed):
         return ()
     features = extract_function_features(source.encode("utf-8"))
-    signatures = _signatures(source)
+    signatures = _signatures(tree)
     return tuple(
         _record(finding, *_body(finding, features, signatures), suppressed)
         for group, suppressed in ((found.kept, False), (found.suppressed, True))
@@ -213,11 +214,11 @@ def _record(
     )
 
 
-def _signatures(source: str) -> dict[int, str]:
+def _signatures(tree: ast.Module) -> dict[int, str]:
     """Each function's parameter names, keyed by its `def` line."""
     return {
         node.lineno: _parameter_names(node.args)
-        for node in ast.walk(parse_python(source))
+        for node in ast.walk(tree)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
     }
 

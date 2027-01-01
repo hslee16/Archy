@@ -7,6 +7,7 @@ expectation below is counted by hand from the sources written here.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 from pathlib import Path
@@ -814,13 +815,13 @@ def test_a_file_unchanged_between_two_collections_is_measured_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     measured: list[str] = []
-    real = smell_diff.file_findings
+    real = smell_diff.findings_in
 
-    def spy(source: str, path: str, thresholds: Thresholds):
+    def spy(tree: ast.Module, source: str, path: str, thresholds: Thresholds):
         measured.append(path)
-        return real(source, path, thresholds)
+        return real(tree, source, path, thresholds)
 
-    monkeypatch.setattr(smell_diff, "file_findings", spy)
+    monkeypatch.setattr(smell_diff, "findings_in", spy)
     # Content no other test writes, so the cache cannot already hold it.
     for side in ("before", "after"):
         (tmp_path / side).mkdir()

@@ -23,6 +23,7 @@ import hegel.generators as gs
 from archy.health import file_findings
 from archy.health_bumps import bumpy_road_bumps
 from archy.health_cc import cs_cyclomatic, mean_complexity
+from archy.health_walk import module_functions
 from archy.smell_thresholds import SMELL_BUMPY, SMELL_OVERALL
 from tests.hegel_support import hegel_test
 
@@ -308,7 +309,8 @@ def test_overall_complexity_needs_seven_functions_and_a_mean_above_four() -> Non
 
         mean = Fraction(sum(counts), len(counts))
         measured = mean if len(counts) >= 7 else None
-        assert mean_complexity(ast.parse(source)) == (
+        functions = module_functions(ast.parse(source))
+        assert mean_complexity([cs_cyclomatic(fn) for _, fn, _ in functions]) == (
             None if measured is None else pytest.approx(float(measured))
         )
         found = [f.value for f in file_findings(source).kept if f.smell == SMELL_OVERALL]
