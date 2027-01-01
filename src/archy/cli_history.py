@@ -60,12 +60,11 @@ from archy.gitcheckout import RefScanError
 from archy.graph import _parse_project
 from archy.graph_assemble import (
     assemble_graph,
-    internal_module_count,
     internal_subgraph,
     zero_modules_reason,
 )
 from archy.graph_discovery import unmatched_excludes
-from archy.graph_models import ScanTooLargeError
+from archy.graph_models import ScanTooLargeError, internal_module_count
 from archy.history import append as append_history
 from archy.history import (
     commit_timestamp,

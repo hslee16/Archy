@@ -17,16 +17,13 @@ from typing import NamedTuple
 from tree_sitter import Node, Query, QueryCursor
 
 from archy.complexity import (
-    PY_LANGUAGE,
-    _node_text,
     _parse,
     walk_functions,
 )
 from archy.parse_bindings import extract_module_name, module_bindings, star_names
-from archy.parse_deferred import is_deferred
+from archy.parse_deferred import has_main_guard, is_deferred
 from archy.parse_gaps import has_real_errors, readable
 from archy.parse_guards import Guards, guards_of
-from archy.parse_main_guard import has_main_guard
 from archy.parse_models import (
     CallRef,
     ImportRef,
@@ -35,7 +32,7 @@ from archy.parse_models import (
 )
 from archy.parse_plain import has_literal_all, is_plain
 from archy.parse_shadowing import Shadowing
-from archy.parse_strings import opaque_prefix, str_value
+from archy.parse_strings import PY_LANGUAGE, _node_text, opaque_prefix, str_value
 from archy.source_files import read_source
 
 # We capture each import statement as a whole, then walk its fields. This is

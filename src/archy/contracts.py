@@ -250,7 +250,7 @@ def run_contracts(
         stacklevel=2,
     )
     result = _drive_import_linter(
-        tree=scanned_tree(project_dir, archy_yaml_path, graph),
+        tree=scanned_tree(project_dir, archy_yaml_path, graph, build_graph),
         user_options=user_options,
         derived_from=str(archy_yaml_path),
     )
@@ -400,7 +400,7 @@ def _checked_config_path(config_filename: str | Path) -> Path:
 def _run_config_file(
     project_dir: Path, config_path: Path, graph: nx.DiGraph | None
 ) -> ContractsResult:
-    tree = scanned_tree(project_dir, project_dir / "archy.yaml", graph)
+    tree = scanned_tree(project_dir, project_dir / "archy.yaml", graph, build_graph)
     return _drive_import_linter(tree=tree, config_path=config_path)
 
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from tree_sitter import Node
 
-from archy.complexity import _node_text
+from archy.parse_strings import _node_text
 
 _PLAIN = frozenset(
     {

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from archy.complexity import compute_function_complexity
-from archy.parse_stars import without_subscript_stars
+from archy.parse_gaps import without_subscript_stars
 from archy.parser import parse_file_bytes, parse_source
 
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 import networkx as nx
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from archy.graph_assemble import internal_module_count
+from archy.graph_models import internal_module_count
 from archy.scan_caveats import NamespaceGap, scan_caveats
 
 

@@ -10,10 +10,9 @@ from collections.abc import Callable, Iterator
 
 from tree_sitter import Node
 
-from archy.complexity import _node_text
 from archy.parse_guards import Guards
 from archy.parse_models import STAR_BINDING
-from archy.parse_strings import str_value
+from archy.parse_strings import _node_text, str_value
 
 # What a module body holds that runs in the module's own namespace.
 _NOT_THIS_NAMESPACE = ("function_definition", "class_definition", "lambda", "except_clause")
