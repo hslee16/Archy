@@ -165,7 +165,8 @@ class Impact(BaseModel):
         if keep < 0:
             return self
         chained = [chain.impacted for chain in self.chains]
-        kept = set([*chained, *(m for m in self.impacted if m not in set(chained))][:keep])
+        with_chain = set(chained)
+        kept = set([*chained, *(m for m in self.impacted if m not in with_chain)][:keep])
         return self.model_copy(
             update={
                 "impacted": tuple(m for m in self.impacted if m in kept),
