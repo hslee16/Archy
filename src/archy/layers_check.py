@@ -1,13 +1,15 @@
 """Judging an import graph against the layer rules: violations, reach, SDP, coverage.
 
 archy:owns        check_external_patterns, compute_coverage, contracts_unverified,
-                  find_reach_violations, find_sdp_violations, find_violations,
-                  governed_roots
+                  count_excluded_type_checking, find_reach_violations,
+                  find_sdp_violations, find_violations, governed_roots
 archy:mirrored-by check_external_patterns -> archy.contracts, archy.layers,
                   contracts_unverified -> archy.forbid_handoff, archy.layers,
-                  find_reach_violations -> archy.cli_check, archy.diff, archy.layers,
-                  archy.mcp_runs_check, find_sdp_violations -> archy.cli_check,
-                  archy.diff, archy.layers, archy.mcp_runs_check
+                  count_excluded_type_checking -> archy.cli_check,
+                  archy.mcp_runs_check, find_reach_violations -> archy.cli_check,
+                  archy.diff, archy.layers, archy.mcp_runs_check,
+                  find_sdp_violations -> archy.cli_check, archy.diff, archy.layers,
+                  archy.mcp_runs_check
 """
 
 from __future__ import annotations
@@ -305,6 +307,19 @@ def _check_external_forbid_sources(graph: nx.DiGraph, config: LayerConfig) -> No
 
 
 def find_violations(graph: nx.DiGraph, config: LayerConfig) -> list[Violation]:
+    """The direct imports `forbid` rules refuse, less any the config leaves out."""
+    left_out = config.forbid_exclude_type_checking_imports
+    return [v for v in _forbidden_edges(graph, config) if not (left_out and v.type_checking_only)]
+
+
+def count_excluded_type_checking(graph: nx.DiGraph, config: LayerConfig) -> int:
+    """How many type-only violations `find_violations` left out, for the report."""
+    if not config.forbid_exclude_type_checking_imports:
+        return 0
+    return sum(v.type_checking_only for v in _forbidden_edges(graph, config))
+
+
+def _forbidden_edges(graph: nx.DiGraph, config: LayerConfig) -> list[Violation]:
     check_external_patterns(graph, config)
     _check_external_forbid_sources(graph, config)
     forbid_index = {(rule.from_layer, rule.to_layer): rule for rule in config.forbid}
@@ -325,6 +340,7 @@ def find_violations(graph: nx.DiGraph, config: LayerConfig) -> list[Violation]:
                 lines=tuple(data.get("lines", ())),
                 path=graph.graph.get("relative_paths", {}).get(source, ""),
                 names=data.get("names"),
+                type_checking_only=bool(data.get("type_checking_only", False)),
             )
         )
     violations.sort(key=lambda v: (v.rule.from_layer, v.rule.to_layer, v.source, v.target))

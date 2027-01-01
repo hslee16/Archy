@@ -278,6 +278,14 @@ The numbers above are archy's own, and they are not flattering. They are printed
 
 archy enforces its own architecture this way; see [`archy.yaml`](../archy.yaml) at the repo root and the `archy check .` step in `.github/workflows/ci.yml`.
 
+**Imports under `if TYPE_CHECKING:` and `forbid`.** A `forbid` rule counts an import that only a type checker runs, and the report marks it `(TYPE_CHECKING only)` (`type_checking_only: true` in JSON and `archy_check`). To leave those out, set the key below. It applies to `forbid` and to the contracts derived from it, and to nothing else; `exclude_type_checking_imports` still means cycles only.
+
+```yaml
+forbid_exclude_type_checking_imports: true   # default: false
+```
+
+With it on, `archy check` says how many violations it left out (`type_checking_violations_excluded`). An edge that a runtime import also supports is still refused.
+
 **Stability check (`sdp:`).** Optionally enable Robert Martin's Stable Dependencies Principle: a module should not import one that is *less stable* than itself. Stability is `I = Ce / (Ce + Ca)` where `Ce` is outgoing internal imports and `Ca` is incoming, so `I = 0` means "depended on, depends on nothing" (most stable) and `I = 1` means "depends on lots, nothing depends on this" (least stable).
 
 ```yaml

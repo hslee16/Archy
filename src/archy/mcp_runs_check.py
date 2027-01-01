@@ -31,6 +31,7 @@ from archy.history import (
 )
 from archy.layers_check import (
     compute_coverage,
+    count_excluded_type_checking,
     find_reach_violations,
     find_sdp_violations,
     find_violations,
@@ -124,6 +125,7 @@ def run_check(
     result = CheckPayload(
         config_path=str(config_path),
         violations=tuple(violations),
+        type_checking_violations_excluded=count_excluded_type_checking(graph, config),
         sdp_violations=tuple(sdp_violations),
         sdp_enabled=config.sdp.enabled,
         sdp_mode=config.sdp.mode,

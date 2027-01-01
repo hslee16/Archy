@@ -289,6 +289,7 @@ def _diff_violation_lines(result: DiffReport) -> list[str]:
     for v in violations.added:
         lines.append(
             f"  + {_location(v.path, v.lines)}{_edge_under_rule(v)}{format_names(v.names)}"
+            f"{v.type_only_note()}"
         )
     for v in violations.resolved:
         gone = _removed_suffix(removed_of((v.source, v.target), violations.removed_modules))

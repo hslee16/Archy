@@ -63,6 +63,7 @@ from archy.contracts_literal import (
     ScannedTree,
     absent_edges,
     scanned_tree,
+    type_only_imports,
     with_literal_imports,
 )
 from archy.contracts_models import ContractCheck
@@ -716,14 +717,25 @@ def _archy_yaml_to_user_options(
         # "must have include_external_packages=True".
         session_options["include_external_packages"] = "True"
 
-    return UserOptions(
-        session_options=session_options,
-        contracts_options=forbidden_contracts(
-            config,
-            _engine_modules(roots, project_dir),
-            {} if notes is None else notes,
-        ),
+    contracts = forbidden_contracts(
+        config, _engine_modules(roots, project_dir), {} if notes is None else notes
     )
+    if config.forbid_exclude_type_checking_imports:
+        _ignore_type_only(contracts, external_graph, roots, project_dir)
+    return UserOptions(session_options=session_options, contracts_options=contracts)
+
+
+def _ignore_type_only(
+    contracts: list[dict[str, object]], graph: nx.DiGraph, roots: list[str], project_dir: Path
+) -> None:
+    """Have each derived contract skip the type-only imports `forbid` skips."""
+    with ProjectImports(project_dir) as imports:
+        imports.serve(roots)
+        ignored = type_only_imports(graph, roots)
+    for contract in contracts:
+        contract["ignore_imports"] = ignored
+        # The engine may not have an edge archy has, which is nothing to report.
+        contract["unmatched_ignore_imports_alerting"] = "none"
 
 
 def _pattern_roots(patterns: Iterable[str]) -> Iterator[str]:

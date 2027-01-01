@@ -690,6 +690,7 @@ def _violation_to_dict(v: Violation) -> dict[str, object]:
         "target": v.target,
         "lines": list(v.lines),
         "path": v.path,
+        "type_checking_only": v.type_checking_only,
     }
 
 
@@ -809,7 +810,10 @@ def _required_rows_without_detail(rows: object) -> list[dict[str, object]]:
 
 
 def _rules_to_dict(rules: RulesFingerprint) -> dict[str, object]:
+    # Written only when on, so an unchanged config keeps writing the same bytes.
+    left_out = {"type_only_left_out": True} if rules.type_only_left_out else {}
     return {
+        **left_out,
         "exclude": list(rules.exclude),
         "forbid": [[src, dst] for src, dst in rules.forbid],
         "layers": [[name, list(patterns)] for name, patterns in rules.layers],
@@ -822,13 +826,14 @@ def _rules_to_dict(rules: RulesFingerprint) -> dict[str, object]:
 
 
 def _rules_from_dict(raw: dict[str, object]) -> RulesFingerprint:
-    return RulesFingerprint.canonical(
+    rules = RulesFingerprint.canonical(
         forbid=_forbid_from_raw(raw.get("forbid", [])),
         layers=_layers_from_raw(raw.get("layers", [])),
         required=_required_from_raw(raw.get("required", [])),
         exclude=_string_tuple(raw.get("exclude", []), "exclude"),
         roots=_string_tuple(raw.get("roots", []), "roots"),
     )
+    return rules.model_copy(update={"type_only_left_out": bool(raw.get("type_only_left_out"))})
 
 
 def _forbid_from_raw(raw: object) -> list[tuple[str, str]]:
@@ -902,6 +907,7 @@ def _violation_from_dict(d: dict[str, object]) -> Violation:
         target=str(d["target"]),
         lines=tuple(expect_int(x) for x in expect_list(d.get("lines", []))),
         path=str(d.get("path", "")),
+        type_checking_only=bool(d.get("type_checking_only", False)),
     )
 
 
