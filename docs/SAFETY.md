@@ -169,6 +169,9 @@ install follows your own links, as a dotfile manager needs.
 An `archy` server entry that differs from the one archy writes is yours: install
 leaves it as it is and says so (`--force` replaces it), and uninstall leaves it
 in place; the same holds for an edited Continue `archy.yaml`.
+`archy install` does not pre-approve `archy_snapshot`, the one tool that is not
+annotated read-only, and a reinstall takes back the rule an older install added
+(`test_a_reinstall_takes_back_a_snapshot_rule_archy_added`).
 `.claude/archy-permissions.json` records the allow rules install added, so
 uninstall removes only those and then deletes the record. A record that is a
 link, or not a record, is never written or deleted.

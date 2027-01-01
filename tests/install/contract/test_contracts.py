@@ -14,7 +14,7 @@ import pytest
 import tomli
 import yaml
 
-from archy.install.base import Scope, apply_plan, permission_patterns
+from archy.install.base import Scope, apply_plan, permission_patterns, seeded_patterns
 from archy.install.registry import get_adapter
 from archy.install.writer import DryRunWriteSystem
 
@@ -43,7 +43,7 @@ def test_claude_mcp_parses_as_json(simulate_os):
 def test_claude_permissions_parses_with_all_tools(simulate_os):
     files = _emit("claude", simulate_os)
     obj = json.loads(files["settings.json"])
-    assert set(permission_patterns()).issubset(set(obj["permissions"]["allow"]))
+    assert set(seeded_patterns()).issubset(set(obj["permissions"]["allow"]))
 
 
 def test_cursor_mcp_parses_as_json(simulate_os):
