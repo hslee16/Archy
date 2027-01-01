@@ -9,13 +9,13 @@ from __future__ import annotations
 import warnings
 from pathlib import Path
 
+from archy.argument_bounds import LAST_N
 from archy.history import read_with_skipped
-from archy.mcp_payloads import TrendRow, TrendRowInputs, TrendRowScore
+from archy.mcp_payloads import TrendPage, TrendRow, TrendRowInputs, TrendRowScore
 
 
-def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:
-    if last_n < 1:
-        raise ValueError(f"last_n must be >= 1; got {last_n}")
+def run_trend(path: Path, *, last_n: int) -> TrendPage:
+    LAST_N.require("last_n", last_n)
     history_path = path / ".archy" / "history.jsonl"
     rows, skipped = read_with_skipped(history_path)
     if skipped:
@@ -25,7 +25,7 @@ def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:
             stacklevel=2,
         )
     window = rows[-last_n:]
-    return [
+    page = tuple(
         TrendRow(
             timestamp=r.timestamp,
             commit=r.commit,
@@ -51,4 +51,5 @@ def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:
             ),
         )
         for r in window
-    ]
+    )
+    return TrendPage(rows=page, total=len(rows))

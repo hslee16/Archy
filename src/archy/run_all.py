@@ -129,7 +129,9 @@ def _candidates(file: Path, project_root: Path, repo: Path | None) -> list[Path]
 def _names_under(path: Path, base: Path) -> Iterator[str]:
     """`path` relative to `base`, both as written and with a symlinked file followed."""
     absolute = path.absolute()
-    for form in (absolute.parent.resolve() / absolute.name, absolute.resolve()):
+    # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+    followed = Path(os.path.realpath(absolute))
+    for form in (Path(os.path.realpath(absolute.parent)) / absolute.name, followed):
         if form.is_relative_to(base):
             yield form.relative_to(base).as_posix()
 

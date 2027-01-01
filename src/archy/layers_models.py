@@ -190,6 +190,10 @@ class LayerConfig(BaseModel):
     # never asked keeps its old exit codes. The CLI flag and the MCP argument
     # override it in either direction. Named after import-linter's key.
     exclude_type_checking_imports: bool | None = None
+    # `forbid` rules, and the contracts derived from them, leave out imports that
+    # sit only under `if TYPE_CHECKING:` (#1942). Separate from the key above,
+    # which keeps meaning cycles only, so no verdict changes without an edit.
+    forbid_exclude_type_checking_imports: bool = False
     # `affected.run_all_when_changed` (#1178): file globs, relative to the
     # config's directory, whose change selects the whole suite. Empty = none.
     run_all_when_changed: tuple[str, ...] = ()
@@ -244,6 +248,12 @@ class Violation(BaseModel):
     path: str = ""
     # The names the link takes from `target`, None when unknown (#1720).
     names: tuple[str, ...] | None = None
+    # Every import behind the edge sits under `if TYPE_CHECKING:` (#1942).
+    type_checking_only: bool = False
+
+    def type_only_note(self) -> str:
+        """The mark a text renderer puts after a type-only violation."""
+        return "  (TYPE_CHECKING only)" if self.type_checking_only else ""
 
 
 class SdpViolation(BaseModel):

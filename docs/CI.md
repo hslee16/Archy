@@ -22,7 +22,7 @@ run on untrusted pull requests. Details: [SAFETY.md](SAFETY.md#repositories-you-
 archy ships a composite action you can drop into any workflow:
 
 ```yaml
-- uses: hslee16/archy@v0.73.0
+- uses: hslee16/archy@v0.74.0
   with:
     command: score      # score | check | cycles | diff | history
     path: .
@@ -45,7 +45,7 @@ Inputs (all optional unless noted):
 | `strict-smells` | `false` | `diff` with `strict`: also fail on a gained function smell (needs a `--with-smells` baseline) |
 | `compare-to` | _(empty)_ | `score`: a git ref; writes what was added and resolved since it, then the score change, to the job summary (needs `fetch-depth: 0`). A report: it never fails the step, replaces `strict`, and cannot be combined with `record` |
 | `comment` | `false` | `score` with `compare-to`: also keep the report as one sticky comment on the pull request, updated in place (marker `<!-- archy-score-compare -->`). The comment it updates starts with the marker and was written by `token`'s own account: with the default token, `github-actions[bot]`; with a personal token, that account; with a GitHub App's token, which cannot name its own account, any bot. Another person's comment is never edited, and neither is one that only quotes the marker. Needs `pull-requests: write` on `token`; on a fork PR the read-only token cannot write, so it warns and the job summary still has the report |
-| `record` | `false` | `score`: append result to `.archy/history.jsonl`. `history`: record this commit's score on the history branch (merges only; a pull request never records) |
+| `record` | `false` | `score`: append result to `.archy/history.jsonl` unless the strict gate fails. `history`: record this commit's score on the history branch (merges only; a pull request never records) |
 | `config` | (auto) | `check`: path to `archy.yaml` |
 | `python-version` | `3.12` | The Python archy is installed on and runs with. It must be one archy supports (3.10 or newer). What counts as a standard-library import follows this interpreter, so pin it if your score must not move when the default does |
 
@@ -56,7 +56,7 @@ Add to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/hslee16/archy
-    rev: v0.73.0
+    rev: v0.74.0
     hooks:
       - id: archy-check          # layer rules from archy.yaml
       - id: archy-score-strict   # regression gate against last same-scope score

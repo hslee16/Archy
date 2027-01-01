@@ -214,7 +214,7 @@ def test_run_trend_payload_shape(acyclic_project: Path):
         strict=False,
         strict_tolerance=0.02,
     )
-    [row] = run_trend(acyclic_project, last_n=10)
+    [row] = run_trend(acyclic_project, last_n=10).rows
     assert row.timestamp
     assert row.score is not None
     assert row.score.overall > 0
@@ -223,7 +223,7 @@ def test_run_trend_payload_shape(acyclic_project: Path):
 def test_score_view_history_routes_to_trend(acyclic_project: Path):
     # #266: archy_score(view="history") is the fold that replaced archy_trend.
     # Record a baseline, then the history view must return that row through the
-    # tool (wrapped under {"result": [...]} like any bare-sequence return).
+    # tool (wrapped under `result`, as a union return is).
     server = create_server()
     path = str(acyclic_project)
     _call_tool(server, "archy_score", {"path": path, "record": True})
@@ -231,7 +231,7 @@ def test_score_view_history_routes_to_trend(acyclic_project: Path):
         server, "archy_score", {"path": path, "view": "history", "last_n": 5}
     )
     assert isinstance(structured, dict)
-    [row] = structured["result"]
+    [row] = structured["result"]["rows"]
     assert row["timestamp"]
     assert row["score"]["overall"] > 0
 
@@ -311,12 +311,13 @@ def test_run_diff_directory_baseline_returns_error_on_the_wire(acyclic_project: 
     result = run_diff(acyclic_project, baseline="subdir")
 
     assert isinstance(result, DiffErrorPayload)
-    assert result.model_dump() == {
-        "error": (
-            f"{target} is not a readable archy snapshot; re-run `archy snapshot`: "
-            "it is a directory, not a file"
-        )
-    }
+    said, note = result.error.split("\n")
+    assert said == (
+        f"{target} is not a readable archy snapshot; re-run `archy snapshot`: "
+        "it is a directory, not a file"
+    )
+    # A named baseline is a person's to remake (#1963).
+    assert "a CLI step for a person" in note
 
 
 def test_run_diff_corrupt_baseline_returns_error_on_the_wire(acyclic_project: Path):
@@ -328,7 +329,7 @@ def test_run_diff_corrupt_baseline_returns_error_on_the_wire(acyclic_project: Pa
 
     assert dumped == {
         "error": (
-            f"{target} is not a readable archy snapshot; re-run `archy snapshot`: "
+            f"{target} is not a readable archy snapshot; re-run `archy_snapshot`: "
             "invalid JSON (Expecting value: line 1 column 1 (char 0))"
         )
     }
@@ -348,10 +349,8 @@ def test_run_diff_strict_needs_a_committed_baseline(tmp_path: Path):
     project = _write_cyclic_ratchet_project(tmp_path)
     run_snapshot(project)
 
-    result = run_diff(project, strict=True)
-
-    assert isinstance(result, DiffErrorPayload)
-    assert "strict=True needs `baseline`" in result.error
+    with pytest.raises(ValueError, match="strict=True needs `baseline`"):
+        run_diff(project, strict=True)
 
 
 def test_run_diff_strict_is_not_grandfathered_by_a_resnapshot(tmp_path: Path):
@@ -387,10 +386,8 @@ def test_run_diff_strict_refuses_the_default_snapshot_file(tmp_path: Path):
     project = _write_cyclic_ratchet_project(tmp_path)
     _add_cycle_and_resnapshot(project)
 
-    result = run_diff(project, baseline=".archy/baseline.json", strict=True)
-
-    assert isinstance(result, DiffErrorPayload)
-    assert "the file `archy snapshot` overwrites" in result.error
+    with pytest.raises(ValueError, match="the file `archy snapshot` overwrites"):
+        run_diff(project, baseline=".archy/baseline.json", strict=True)
 
 
 def test_run_diff_missing_committed_baseline_says_it_resolves_against_path(tmp_path: Path):

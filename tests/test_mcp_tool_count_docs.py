@@ -12,6 +12,7 @@ import json
 import re
 from pathlib import Path
 
+from archy.install.base import ASKS_FIRST
 from archy.mcp import create_server
 from tests.mcp_helpers import _list_tools
 
@@ -27,10 +28,12 @@ def _read(*parts: str) -> str:
 
 
 def test_the_install_doc_counts_the_allowlisted_tools():
-    said = re.search(r"each of the (\d+) `mcp__archy__\*` tools", _read("docs", "INSTALL.md"))
+    said = re.search(
+        r"each of the (\d+) read-only `mcp__archy__\*` tools", _read("docs", "INSTALL.md")
+    )
 
     assert said, "the sentence that counts the allowlisted tools is gone"
-    assert int(said[1]) == _count()
+    assert int(said[1]) == _count() - len(ASKS_FIRST)
 
 
 def test_the_plugin_readme_counts_the_doubled_tool_descriptions():

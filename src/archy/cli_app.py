@@ -3,7 +3,7 @@
 archy:owns        Refusal, format_option, main, path_argument, since_option
 archy:mirrored-by _load_graph -> archy.cli_git, archy.cli_graph, archy.cli_history,
                   _require -> archy.cli_conventions, archy.cli_git, archy.cli_graph,
-                  archy.cli_history
+                  archy.cli_health, archy.cli_history
 archy:gates       exit 141 (hardcoded)
 """
 
@@ -15,7 +15,7 @@ import io
 import os
 import sys
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -23,6 +23,7 @@ import click
 import networkx as nx
 
 from archy import __version__
+from archy.argument_bounds import ArgBound
 from archy.graph import build_graph
 from archy.graph_assemble import internal_subgraph
 from archy.graph_discovery import ScanWarning
@@ -45,7 +46,7 @@ class Refusal(click.ClickException):
 
 
 @contextmanager
-def _scan_warnings_on_stderr() -> Iterator[None]:
+def _scan_warnings_on_stderr() -> Generator[None]:
     """Print each `ScanWarning` once, as a plain line on stderr.
 
     Here rather than per command for the same reason as the collision error
@@ -180,10 +181,10 @@ def since_option(
     return click.option("--since", default=None, help=help)
 
 
-def _require(ok: bool, flag: str, constraint: str, value: object) -> None:
+def _require(bound: ArgBound, flag: str, value: float) -> None:
     """Raise a uniform ClickException for a failed CLI option bound-check."""
-    if not ok:
-        raise Refusal(f"--{flag} must be {constraint}; got {value}")
+    if not bound.holds(value):
+        raise Refusal(f"--{flag} must be {bound.describe()}; got {value}")
 
 
 def _load_graph(path: Path, *, internal_only: bool) -> nx.DiGraph:

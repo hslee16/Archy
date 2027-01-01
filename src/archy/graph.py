@@ -21,7 +21,6 @@ from archy.graph_assemble import (
     assemble_graph,
     assembly_inputs,
     graph_to_dict,
-    internal_module_count,
     internal_subgraph,
     unparsed_files,
     zero_modules_reason,
@@ -59,8 +58,9 @@ from archy.graph_models import (
     ScanTooLargeError,
     UnresolvedHint,
     effective_max_modules,
+    internal_module_count,
 )
-from archy.graph_parse import leaf_parse, unread_parse, unreadable_parse
+from archy.graph_parse import gc_paused, leaf_parse, unread_parse, unreadable_parse
 from archy.graph_reexports import _follow_reexport_chains
 from archy.graph_ref_scan import is_scanning_ref, scanning_ref
 from archy.graph_resolve import (
@@ -153,13 +153,14 @@ def _module_limit(max_modules: int | None) -> int | None:
 
 def _parse_modules(modules: list[Module]) -> dict[str, ParseResult]:
     parse_results: dict[str, ParseResult] = {}
-    for m in modules:
-        try:
-            parse_results[m.qualname] = unread_parse(m) or parse_file(m.path)
-        except OSError:
-            unreadable = unreadable_parse(m.path)
-            if unreadable is not None:
-                parse_results[m.qualname] = unreadable
+    with gc_paused():
+        for m in modules:
+            try:
+                parse_results[m.qualname] = unread_parse(m) or parse_file(m.path)
+            except OSError:
+                unreadable = unreadable_parse(m.path)
+                if unreadable is not None:
+                    parse_results[m.qualname] = unreadable
     return parse_results
 
 

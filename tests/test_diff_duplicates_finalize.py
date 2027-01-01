@@ -9,7 +9,7 @@ from pathlib import Path
 # cannot shadow stdlib/installed imports, mirroring tests/test_q1b_run.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import diff_duplicates_finalize as fin  # ty: ignore[unresolved-import]  (added to sys.path above)
+import diff_duplicates_finalize as fin  # ty: ignore[import-not-found]  (added to sys.path above)
 
 
 def test_reason_tally_counts_only_false_labels() -> None:

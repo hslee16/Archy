@@ -160,6 +160,11 @@ def _cycles_to_json(cycles: list[Cycle]) -> list[dict]:
             "type_checking_edges": c.type_checking_edges,
             "deferred_edges": c.deferred_edges,
             "import_time": c.import_time,
+            # The CLI lists every cycle whole, so nothing is ever omitted here (#1969).
+            "size": c.size,
+            "edge_count": c.edge_count,
+            "modules_omitted": c.modules_omitted,
+            "edges_omitted": c.edges_omitted,
         }
         for c in cycles
     ]
@@ -175,6 +180,7 @@ def _cycle_scan_to_dict(scan: CycleScan) -> dict:
     return {
         "cycles": _cycles_to_json(list(scan.cycles)),
         "excluded_type_checking_edges": scan.excluded_type_checking_edges,
+        "modules_scanned": scan.modules_scanned,
         "namespace_gaps": _namespace_gaps_to_json(scan.namespace_gaps),
         "unreadable_dirs": list(scan.unreadable_dirs),
         "unparsed_files": list(scan.unparsed_files),
@@ -289,6 +295,7 @@ def _diff_violation_lines(result: DiffReport) -> list[str]:
     for v in violations.added:
         lines.append(
             f"  + {_location(v.path, v.lines)}{_edge_under_rule(v)}{format_names(v.names)}"
+            f"{v.type_only_note()}"
         )
     for v in violations.resolved:
         gone = _removed_suffix(removed_of((v.source, v.target), violations.removed_modules))
@@ -537,6 +544,7 @@ def _cycles_to_text(
     excluded: int | None = None,
     no_modules: str | None = None,
     namespace_gaps: tuple[NamespaceGap, ...] = (),
+    modules_scanned: int | None = None,
 ) -> str:
     """`excluded` is None when TYPE_CHECKING exclusion was off, else the edge count left out.
 
@@ -552,7 +560,8 @@ def _cycles_to_text(
     )
     warnings = _namespace_gap_lines(namespace_gaps)
     if not cycles:
-        return "\n".join([f"# No cycles found (min_size={min_size}){note}.", *warnings])
+        seen = "" if modules_scanned is None else f" in {modules_scanned} module(s)"
+        return "\n".join([f"# No cycles found{seen} (min_size={min_size}){note}.", *warnings])
     lines = [f"# {len(cycles)} cycle(s) found{note}"]
     for c in cycles:
         lines.extend(_cycle_text_lines(c, excluded))

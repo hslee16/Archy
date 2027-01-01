@@ -15,6 +15,7 @@ import click
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
+from archy.argument_bounds import LAST_N, MIN_SIZE, STRICT_TOLERANCE, TOP_N
 from archy.cli_app import (
     Refusal,
     _load_graph,
@@ -24,7 +25,7 @@ from archy.cli_app import (
     main,
     path_argument,
 )
-from archy.cli_render_common import _gate_to_dict, _gate_to_text
+from archy.cli_render_common import _gate_to_dict, _gate_to_text, _unreadable_note
 from archy.cli_render_compare import _compare_to_markdown, _compare_to_text
 from archy.cli_render_depth import _depth_chain_json
 from archy.cli_render_github import diff_annotations, github_lines, inert_text
@@ -56,16 +57,17 @@ from archy.diff import (
 from archy.diff_models import depth_moved
 from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
+from archy.gitcheckout import RefScanError
 from archy.graph import _parse_project
 from archy.graph_assemble import (
     assemble_graph,
-    internal_module_count,
     internal_subgraph,
     zero_modules_reason,
 )
 from archy.graph_discovery import unmatched_excludes
-from archy.history import append as append_history
+from archy.graph_models import ScanTooLargeError, internal_module_count
 from archy.history import (
+    _strict_record_skipped,
     commit_timestamp,
     git_metadata,
     read_with_skipped,
@@ -74,6 +76,7 @@ from archy.history import (
     row_to_dict,
     score_gate,
 )
+from archy.history import append as append_history
 from archy.layers_config import discover_config
 from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
@@ -161,12 +164,7 @@ def score(
         return
     if fmt == "markdown":
         raise click.UsageError("--format markdown renders a comparison; pass --compare-to REF.")
-    _require(
-        0.0 <= strict_tolerance <= 1.0,
-        "strict-tolerance",
-        "in [0, 1]",
-        strict_tolerance,
-    )
+    _require(STRICT_TOLERANCE, "strict-tolerance", strict_tolerance)
 
     if record:
         # Before anything is printed, so a refusal is the whole answer.
@@ -187,9 +185,10 @@ def score(
     )
 
     gate_view = None if gate is None else _GateView(gate=gate, strict_tolerance=strict_tolerance)
-    record = record and not _gate_failed(gate)
+    record_skipped = _strict_record_skipped(record, _gate_failed(gate))
+    record = record and record_skipped is None
     context = _git_for_record(path, g.graph, record)
-    _echo_score(s, gate_view, fmt=fmt, graph=g)
+    _echo_score(s, gate_view, fmt=fmt, graph=g, record_skipped=record_skipped)
     if record:
         _record_score(s, history_path, context, internal_only=internal_only)
     if _gate_failed(gate):
@@ -246,6 +245,7 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
         payload["depth_chain"] = _depth_chain_json(find_depth_chain(graph))
         payload["comparison"] = comparison.model_dump(mode="json")
         payload["record_warning"] = None  # --compare-to never records
+        payload["record_skipped"] = None
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
     elif fmt == "markdown":
         click.echo(_compare_to_markdown(comparison))
@@ -281,7 +281,7 @@ class _GateView(BaseModel):
         return _gate_to_text(self.gate, self.strict_tolerance)
 
 
-def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
+def _echo_score(s, gate: _GateView | None, *, fmt: str, graph, record_skipped: str | None) -> None:
     """`graph` is the scanned one `s` was computed from."""
     scan = graph.graph
     caveats = scan_caveats(graph)
@@ -297,6 +297,7 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
         payload["unmatched_excludes"] = list(unmatched_excludes(root, **graph_kwargs(root)))
         payload["depth_chain"] = _depth_chain_json(depth_chain)
         payload["record_warning"] = scan.get("record_warning")
+        payload["record_skipped"] = record_skipped
         if gate is not None:
             payload["gate"] = gate.as_dict()
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
@@ -347,7 +348,7 @@ def _record_score(
 @format_option()
 def trend(path: Path, last_n: int, fmt: str) -> None:
     """Show the archy score trend for PATH (reads .archy/history.jsonl)."""
-    _require(last_n >= 1, "last", ">= 1", last_n)
+    _require(LAST_N, "last", last_n)
 
     rows, skipped = read_with_skipped(path / ".archy" / "history.jsonl")
     if fmt == "json":
@@ -430,7 +431,7 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool, with_smells
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only, with_smells=with_smells)
     click.echo(f"# baseline written to {target}")
-    click.echo(_snapshot_to_text(snap))
+    click.echo(_snapshot_to_text(snap) + _unreadable_note(snap.unreadable_dirs))
 
 
 def _read_snapshot_or_exit(target: Path) -> Snapshot | None:
@@ -509,6 +510,12 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
         )
     try:
         return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
+    except RefScanError as exc:
+        if isinstance(exc.__cause__, ScanTooLargeError):
+            # Only blame the ref for exceeding the scan limit if the working
+            # tree can be scanned. Its own refusal goes to the group handler.
+            _load_graph_pair(path)
+        raise Refusal(str(exc)) from exc
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 
@@ -653,7 +660,7 @@ def diff(
     # consistently (a non-positive value otherwise silently truncated the
     # list: --top 0 dropped the whole section, --top -1 the last regression).
     # Every other --top flag refuses values below 1.
-    _require(top_n >= 1, "top", ">= 1", top_n)
+    _require(TOP_N, "top", top_n)
     if strict_smells and not strict:
         raise click.UsageError("--strict-smells applies to --strict; add --strict.")
     req = _DiffRequest(path=path, baseline_path=baseline_path, since=since, strict=strict)
@@ -743,7 +750,7 @@ def cycles(
     exclude_type_checking: bool | None,
 ) -> None:
     """Find import cycles in a Python project rooted at PATH."""
-    _require(min_size >= 1, "min-size", ">= 1", min_size)
+    _require(MIN_SIZE, "min-size", min_size)
 
     g = _load_graph(path, internal_only=internal_only)
     exclude = resolve_exclude_type_checking(path, exclude_type_checking)
@@ -780,6 +787,7 @@ def _cycles_text(scan, min_size: int, exclude: bool, no_modules: str | None) -> 
         excluded=scan.excluded_type_checking_edges if exclude else None,
         no_modules=no_modules,
         namespace_gaps=scan.namespace_gaps,
+        modules_scanned=scan.modules_scanned,
     )
 
 
@@ -828,7 +836,7 @@ def simulate(path: Path, fmt: str, **specs: tuple[str, ...]) -> None:
     if fmt == "json":
         click.echo(result.model_dump_json(indent=2))
     else:
-        click.echo(_simulate_to_text(result))
+        click.echo(_simulate_to_text(result) + _unreadable_note(result.unreadable_dirs))
 
 
 def _simulate(path: Path, specs: dict[str, tuple[str, ...]]) -> SimulateReport:

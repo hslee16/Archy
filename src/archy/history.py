@@ -6,11 +6,13 @@ and line-oriented so it is trivial to diff, grep, jq, and hand-merge.
 
 archy:owns        HistoryRow, append, commit_timestamp, git_metadata, has_mixed_scopes,
                   ordered_rows, read, read_with_skipped, record_warning,
-                  row_from_score, row_to_dict, score_gate
-archy:mirrored-by HistoryRow -> archy.render, archy.trend, append -> archy.cli_history,
-                  archy.mcp_runs_check, commit_timestamp -> archy.cli_history,
-                  archy.mcp_runs_check, git_metadata -> archy.cli_history,
-                  archy.mcp_runs_check, has_mixed_scopes -> archy.render, archy.trend,
+                  row_from_score, row_to_dict, score_gate, seed_advice
+archy:mirrored-by HistoryRow -> archy.render, archy.trend,
+                  _strict_record_skipped -> archy.cli_history, archy.mcp_runs_check,
+                  append -> archy.cli_history, archy.mcp_runs_check,
+                  commit_timestamp -> archy.cli_history, archy.mcp_runs_check,
+                  git_metadata -> archy.cli_history, archy.mcp_runs_check,
+                  has_mixed_scopes -> archy.render, archy.trend,
                   ordered_rows -> archy.render, archy.trend,
                   read_with_skipped -> archy.cli_graph, archy.cli_history,
                   archy.mcp_runs_history, record_warning -> archy.cli_history,
@@ -36,6 +38,15 @@ from archy.score import Score
 from archy.score_thresholds import is_regression
 from archy.source_files import exists_or_refuse
 from archy.state_paths import guard_state_file, read_saved
+
+_STRICT_GATE_NOT_RECORDED = "the strict gate failed"
+
+
+def _strict_record_skipped(record: bool, gate_failed: bool) -> str | None:
+    """Why a strict gate keeps this run out of history, when it does."""
+    if record and gate_failed:
+        return _STRICT_GATE_NOT_RECORDED
+    return None
 
 
 class HistoryRow(BaseModel):
@@ -163,6 +174,13 @@ def has_mixed_scopes(rows: list[HistoryRow]) -> bool:
     return {True, False} <= {r.internal_only for r in rows}
 
 
+def seed_advice(history_path: Path, *, internal_only: bool) -> str:
+    """How a CLI caller seeds the baseline the gate found missing."""
+    project = shlex.quote(str(history_path.parent.parent))
+    flag = "--internal-only" if internal_only else "--all"
+    return f"Run `archy score {flag} --record -- {project}` to seed the baseline."
+
+
 def score_gate(
     history_path: Path,
     current: float,
@@ -183,9 +201,7 @@ def score_gate(
     previous = _baseline_row(rows, internal_only)
 
     scope = "internal-only" if internal_only else "all modules"
-    project = shlex.quote(str(history_path.parent.parent))
-    flag = "--internal-only" if internal_only else "--all"
-    advice = f"Run `archy score {flag} --record -- {project}` to seed the baseline."
+    advice = seed_advice(history_path, internal_only=internal_only)
 
     delta = current - previous.overall if previous is not None else None
     passed = _passes(delta, tolerance, seeds=record or not rows)

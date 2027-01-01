@@ -44,7 +44,6 @@ _DATA_KEYED = frozenset({"coverage.layer_sizes"})
 # Reasons more than one entry gives.
 _LAYER_NAMES = "kept beside `from_layer`/`to_layer` for readers of the old names (SKILL.md)"
 _TYPE_NAME = "the CLI names `contract_type` `type`"
-_NO_COMPLEXITY = "complexity is not on MCP `GraphNode`"
 _FOCUS_ONLY = "for MCP `focus`; `archy graph` takes no focus"
 
 # Differences that several commands share.
@@ -234,7 +233,15 @@ CASES: list[Case] = [
         cli="brief {root} --format json",
         tool="archy_brief",
         only={**_LAYER_SIZES},
-        hollow=frozenset({"contracts", "conventions.errors", "coverage_error"}),
+        hollow=frozenset(
+            {
+                "unreadable_dirs",
+                "conventions.unreadable_dirs",
+                "contracts",
+                "conventions.errors",
+                "coverage_error",
+            }
+        ),
     ),
     Case(
         name="brief_contracts",
@@ -248,12 +255,16 @@ CASES: list[Case] = [
         },
         hollow=frozenset(
             {
+                "unreadable_dirs",
+                "conventions.unreadable_dirs",
                 "contracts.contracts[].unmatched_expressions",
                 "contracts.contracts[].warnings",
                 "contracts.error",
                 "contracts.unverified_reason",
                 "conventions.errors",
                 "conventions.unparsed_modules",
+                "unparsed_files",
+                "conventions.unparsed_files",
                 "coverage_error",
                 "transitive_unverified_reason",
             }
@@ -264,7 +275,7 @@ CASES: list[Case] = [
         cli="conventions {root} --min-family 2 --format json",
         tool="archy_conventions",
         args={"min_family": 2},
-        hollow=frozenset({"errors"}),
+        hollow=frozenset({"unreadable_dirs", "errors"}),
     ),
     Case(
         name="module_view",
@@ -280,6 +291,7 @@ CASES: list[Case] = [
         args={"min_nodes": 5, "response_format": "full", "near_miss": True},
         hollow=frozenset(
             {
+                "unreadable_dirs",
                 "duplicates[].similarity",
                 "duplicates[].variant_reason",
                 "near_miss[].variant_reason",
@@ -294,7 +306,7 @@ CASES: list[Case] = [
         tool="archy_health",
         args={"files": ["pkg/core/engine.py"], "since": "HEAD~3", "churn": True},
         project="history",
-        hollow=frozenset({"loosened", "skipped", "unreadable_dirs"}),
+        hollow=frozenset({"loosened", "skipped", "unparsed_files", "unreadable_dirs"}),
     ),
     Case(
         name="impact",
@@ -330,15 +342,10 @@ CASES: list[Case] = [
         tool="archy_graph",
         args={"internal_only": False, "response_format": "full", "include_names": True},
         only={
-            "cli:edges[].call_count": "MCP edges carry `call_lines`, whose length is the count",
-            "cli:edges[].deferred": "not on MCP `GraphEdge`",
-            "cli:nodes[].cc_max": _NO_COMPLEXITY,
-            "cli:nodes[].cc_mean": _NO_COMPLEXITY,
-            "cli:nodes[].cc_sum": _NO_COMPLEXITY,
-            "cli:nodes[].function_count": _NO_COMPLEXITY,
             "mcp:unresolved": _FOCUS_ONLY,
             "mcp:unresolved_hints": _FOCUS_ONLY,
         },
+        hollow=frozenset({"unreadable_dirs"}),
     ),
     Case(
         name="dsm",
@@ -346,13 +353,14 @@ CASES: list[Case] = [
         tool="archy_dsm",
         args={"response_format": "full"},
         only={"cli:n": "the matrix size, which is also `len(ordering)`; not on the MCP model"},
+        hollow=frozenset({"unreadable_dirs"}),
     ),
     Case(
         name="refactor",
         cli="what-to-refactor-next {root} --format json",
         tool="archy_what_to_refactor_next",
         project="history",
-        hollow=frozenset({"function_file", "functions", "note", "since"}),
+        hollow=frozenset({"unreadable_dirs", "function_file", "functions", "note", "since"}),
     ),
     Case(
         name="function_hotspots",
@@ -390,6 +398,7 @@ CASES: list[Case] = [
         },
         hollow=frozenset(
             {
+                "unreadable_dirs",
                 "applied.moves",
                 "applied.no_op_adds",
                 "applied.no_op_removes",
@@ -420,7 +429,9 @@ CASES: list[Case] = [
             "mcp:comparison": "MCP sends null without `compare_to`; the CLI omits the key",
             "mcp:gate": "MCP sends null without `strict`; the CLI omits the key",
         },
-        hollow=frozenset({"record_warning", "note", "unmatched_excludes", "unreadable_dirs"}),
+        hollow=frozenset(
+            {"record_skipped", "record_warning", "note", "unmatched_excludes", "unreadable_dirs"}
+        ),
     ),
     Case(
         name="score_strict",
@@ -433,6 +444,7 @@ CASES: list[Case] = [
         },
         hollow=frozenset(
             {
+                "record_skipped",
                 "record_warning",
                 "gate.previous_commit",
                 "note",
@@ -450,6 +462,7 @@ CASES: list[Case] = [
         only={"mcp:gate": "MCP sends null without `strict`; the CLI omits the key"},
         hollow=frozenset(
             {
+                "record_skipped",
                 "record_warning",
                 "comparison.base_unreadable_dirs",
                 "comparison.cycles.grown",
@@ -481,6 +494,8 @@ CASES: list[Case] = [
         args={"view": "history"},
         project="history",
         prepare=_record_history,
+        # MCP answers `{rows, total}` (#1959); the CLI prints the rows alone.
+        within="rows",
     ),
     Case(
         name="diff",

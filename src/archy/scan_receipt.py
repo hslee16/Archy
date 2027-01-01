@@ -37,7 +37,13 @@ from pydantic import BaseModel, ConfigDict
 # checker follows leaves an edge TYPE_CHECKING-only (#1828); a re-export bound at runtime
 # and again under the guard is the runtime one (#1829).
 # 10: an import's name is read in NFKC, as Python reads an identifier (#1840).
-GRAPH_SEMANTICS = 16
+# 18: the imports after a star in a subscript are read (#1937).
+# 19: a dot inside a file's name is read as `%`, so no import reaches it (#1940).
+# 20: an import in the body of `if __name__ == "__main__":` is a deferred one (#1941).
+# 21: a call-only edge through a deferred import is deferred too (#2276).
+# 22: a guarded + deferred import edge has no import-time path (#2247).
+# 23: a main guard past the parser's depth cap no longer defers its imports.
+GRAPH_SEMANTICS = 23
 
 
 class ScanReceipt(BaseModel):

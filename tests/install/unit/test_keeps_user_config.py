@@ -9,7 +9,7 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.install.base import permission_patterns
+from archy.install.base import permission_patterns, seeded_patterns
 
 CUSTOM = {"command": "/dev/my/venv/bin/archy", "args": ["mcp", "--watch"], "env": {"X": "1"}}
 MINE = "mcp__archy__archy_score"
@@ -55,7 +55,7 @@ def test_a_customised_entry_and_an_earlier_allow_rule_survive_a_round_trip(home)
     assert "pass --force to replace it" in output
     assert _get(home / ".claude.json")["mcpServers"]["archy"] == CUSTOM
     assert MINE not in _get(_record(home))["added"]
-    assert len(_allow(home)) == len(permission_patterns()) + 1
+    assert len(_allow(home)) == len(seeded_patterns()) + 1
 
     output = _run("uninstall", "--target", "claude", "--yes")
 
@@ -125,7 +125,7 @@ def test_reinstalling_leaves_the_record_as_it_was(home):
 
     assert output.startswith("Wrote 0 file(s)")
     assert _record(home).read_bytes() == first
-    assert _get(_record(home))["added"] == [p for p in permission_patterns() if p != MINE]
+    assert _get(_record(home))["added"] == [p for p in seeded_patterns() if p != MINE]
 
 
 def test_a_rule_added_back_by_a_reinstall_is_recorded(home):
@@ -135,7 +135,7 @@ def test_a_rule_added_back_by_a_reinstall_is_recorded(home):
 
     _run("install", "--target", "claude", "--yes")
 
-    assert sorted(_get(_record(home))["added"]) == sorted(permission_patterns())
+    assert sorted(_get(_record(home))["added"]) == sorted(seeded_patterns())
 
 
 def test_installing_over_an_older_install_adopts_its_rules(home):
@@ -145,6 +145,77 @@ def test_installing_over_an_older_install_adopts_its_rules(home):
     _put(home / ".claude" / "settings.json", {"permissions": {"allow": old}})
 
     _run("install", "--target", "claude", "--yes")
+    _run("uninstall", "--target", "claude", "--yes")
+
+    assert not (home / ".claude" / "settings.json").exists()
+
+
+SNAPSHOT = "mcp__archy__archy_snapshot"
+
+
+def _older_install(home: Path, *, record: bool) -> None:
+    """What an install from before #1961 left: every rule, and perhaps its record."""
+    allow = permission_patterns()
+    _put(home / ".claude" / "settings.json", {"permissions": {"allow": allow}})
+    if record:
+        _put(_record(home), {"added": allow})
+
+
+def test_install_does_not_pre_approve_the_snapshot(home):
+    _run("install", "--target", "claude", "--yes")
+
+    assert SNAPSHOT not in _allow(home)
+    assert SNAPSHOT not in _get(_record(home))["added"]
+
+
+@pytest.mark.parametrize("record", [True, False], ids=["recorded", "before-records"])
+def test_a_reinstall_takes_back_a_snapshot_rule_archy_added(home, record):
+    _older_install(home, record=record)
+
+    _run("install", "--target", "claude", "--yes")
+
+    assert _allow(home) == seeded_patterns()
+    assert _get(_record(home))["added"] == seeded_patterns()
+
+
+def test_a_snapshot_rule_the_user_added_stays(home):
+    _put(home / ".claude" / "settings.json", {"permissions": {"allow": [SNAPSHOT]}})
+
+    _run("install", "--target", "claude", "--yes")
+    _run("install", "--target", "claude", "--yes")
+
+    assert SNAPSHOT in _allow(home)
+    assert SNAPSHOT not in _get(_record(home))["added"]
+    _run("uninstall", "--target", "claude", "--yes")
+    assert _allow(home) == [SNAPSHOT]
+
+
+def test_a_snapshot_rule_added_after_the_upgrade_stays(home):
+    _older_install(home, record=True)
+    _run("install", "--target", "claude", "--yes")
+    _put(home / ".claude" / "settings.json", {"permissions": {"allow": [*_allow(home), SNAPSHOT]}})
+
+    _run("install", "--target", "claude", "--yes")
+
+    assert SNAPSHOT in _allow(home)
+
+
+@pytest.mark.parametrize("record", [True, False], ids=["recorded", "before-records"])
+def test_uninstall_removes_an_older_installs_snapshot_rule(home, record):
+    _older_install(home, record=record)
+
+    _run("uninstall", "--target", "claude", "--yes")
+
+    assert not (home / ".claude" / "settings.json").exists()
+
+
+@pytest.mark.parametrize("reinstalls", [0, 1], ids=["uninstall", "reinstall-first"])
+def test_an_install_that_lost_its_record_is_still_removed(home, reinstalls):
+    _run("install", "--target", "claude", "--yes")
+    _record(home).unlink()
+
+    for _ in range(reinstalls):
+        _run("install", "--target", "claude", "--yes")
     _run("uninstall", "--target", "claude", "--yes")
 
     assert not (home / ".claude" / "settings.json").exists()

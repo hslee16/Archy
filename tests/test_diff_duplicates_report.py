@@ -11,7 +11,7 @@ import pytest
 # cannot shadow stdlib/installed imports, mirroring tests/test_q1b_run.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import diff_duplicates_report as rep  # ty: ignore[unresolved-import]  (added to sys.path above)
+import diff_duplicates_report as rep  # ty: ignore[import-not-found]  (added to sys.path above)
 
 
 def _rows() -> dict[str, dict]:

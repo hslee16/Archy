@@ -10,6 +10,7 @@ from pathlib import (
     Path,
 )
 
+from archy.argument_bounds import MIN_FAMILY, TOP_N
 from archy.conventions import (
     compute_conventions,
     compute_module_view,
@@ -24,6 +25,7 @@ from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError
 from archy.layers_check import compute_coverage
 from archy.layers_config import discover_config, load_config
 from archy.layers_models import LayerConfig, LayerCoverage
+from archy.mcp_params import Contracts, IncludeTests, MinFamily, Module, ProjectPath, TopN
 from archy.mcp_payloads import (
     BriefPayload,
     ContractsPayload,
@@ -43,10 +45,8 @@ from archy.scan_config import (
 def run_conventions(
     path: Path, *, min_family: int, include_tests: bool, top_n: int = 12
 ) -> RankedConventions:
-    if min_family < 2:
-        raise ValueError(f"min_family must be >= 2; got {min_family}")
-    if top_n < 1:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    MIN_FAMILY.require("min_family", min_family)
+    TOP_N.require("top_n", top_n)
     report = compute_conventions(
         path,
         **graph_kwargs(path),
@@ -79,8 +79,7 @@ def run_module_view(path: Path, module: str, *, include_tests: bool) -> ModuleVi
 
 def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bool) -> BriefPayload:
     """Compose conventions, coverage and (optionally) contracts, as `archy brief` does."""
-    if top_n < 1:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    TOP_N.require("top_n", top_n)
     try:
         kwargs = graph_kwargs(path)
         max_modules = resolve_max_modules(path)
@@ -109,6 +108,8 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
     )
 
     return BriefPayload(
+        unparsed_files=tuple(miss.path for miss in report.unparsed_modules),
+        unreadable_dirs=report.unreadable_dirs,
         conventions=ranked(report, top_n=top_n),
         coverage=coverage,
         coverage_error=coverage_error,
@@ -186,23 +187,29 @@ def _unverified_forbid_reason(
 
 
 def archy_brief(
-    path: str,
-    top_n: int = 8,
-    contracts: bool = False,
-    include_tests: bool = False,
+    path: ProjectPath,
+    top_n: TopN = 8,
+    contracts: Contracts = False,
+    include_tests: IncludeTests = False,
 ) -> BriefPayload:
-    return run_brief(
+    brief = run_brief(
         _project_dir(path), top_n=top_n, with_contracts=contracts, include_tests=include_tests
     )
+    return brief.model_copy(update={"conventions": brief.conventions.bounded()})
 
 
 def archy_conventions(
-    path: str, min_family: int = 2, include_tests: bool = False, top_n: int = 12
+    path: ProjectPath,
+    min_family: MinFamily = 2,
+    include_tests: IncludeTests = False,
+    top_n: TopN = 12,
 ) -> RankedConventions:
     return run_conventions(
         _project_dir(path), min_family=min_family, include_tests=include_tests, top_n=top_n
-    )
+    ).bounded()
 
 
-def archy_module_view(path: str, module: str, include_tests: bool = False) -> ModuleView:
+def archy_module_view(
+    path: ProjectPath, module: Module, include_tests: IncludeTests = False
+) -> ModuleView:
     return run_module_view(_project_dir(path), module, include_tests=include_tests)

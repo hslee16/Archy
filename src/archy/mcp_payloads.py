@@ -11,7 +11,7 @@ archy:owns        BriefLayer, BriefPayload, CheckErrorPayload, CheckPayload,
                   GraphSummaryPayload, GraphTooLargePayload, HealthPayload,
                   InvariantBrief, LoadBearingModule, RefactorPriorityEntry,
                   RequiredReach, ScoreComponents, ScoreGate, ScorePayload,
-                  SnapshotPayload, TrendRow, TrendRowInputs, TrendRowScore,
+                  SnapshotPayload, TrendPage, TrendRow, TrendRowInputs, TrendRowScore,
                   WhatToRefactorPayload
 archy:mirrored-by CheckErrorPayload -> archy.mcp, archy.mcp_runs_check,
                   CheckPayload -> archy.mcp, archy.mcp_runs_check,
@@ -22,7 +22,7 @@ archy:mirrored-by CheckErrorPayload -> archy.mcp, archy.mcp_runs_check,
                   archy.mcp_runs_diff, GraphPayload -> archy.mcp, archy.mcp_runs_graph,
                   GraphSummaryPayload -> archy.mcp, archy.mcp_runs_graph,
                   GraphTooLargePayload -> archy.mcp, archy.mcp_runs_graph,
-                  TrendRow -> archy.mcp_runs_check, archy.mcp_runs_history
+                  TrendPage -> archy.mcp_runs_check, archy.mcp_runs_history
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from __future__ import annotations
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     SerializerFunctionWrapHandler,
     computed_field,
     model_serializer,
@@ -48,6 +49,15 @@ from archy.parse_models import OpaqueImport
 from archy.scan_caveats import NamespaceGap
 from archy.score import VACUOUS_SCORE_NOTE, Score, ScoreInputs
 from archy.score_compare_models import ScoreComparison
+
+# Which way each number is better, said where a client reads the schema (#1965).
+_OVERALL = "0 to 1, higher is better."
+_EDIT_RISK = "0 to 1, higher is riskier to edit."
+_INSTABILITY = (
+    "0 (only depended on, or no imports either way) to 1 (only depends on others); not a grade."
+)
+_PROPAGATION = "0 to 1, share of the project a change here can reach; lower is better."
+_PRIORITY = "Higher means refactor sooner."
 
 
 class ScoreComponents(BaseModel):
@@ -76,12 +86,14 @@ class ScoreGate(BaseModel):
 class ScorePayload(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    overall: float
+    overall: float = Field(description=_OVERALL)
     components: ScoreComponents
     inputs: ScoreInputs
     gate: ScoreGate | None = None
     # Why `record` wrote a row with no commit although git has one (#1629).
     record_warning: str | None = None
+    # Why `record` did not append this run. None when nothing was asked or the row was written.
+    record_skipped: str | None = None
     # None unless asked for, so an absent comparison never reads as an empty one.
     comparison: ScoreComparison | None = None
     # The longest import chain behind `depth` (#1721); None at depth 0.
@@ -142,6 +154,9 @@ class CheckPayload(BaseModel):
 
     config_path: str
     violations: tuple[Violation, ...]
+    # Type-only violations left out under
+    # `forbid_exclude_type_checking_imports`, so `violations` does not list them.
+    type_checking_violations_excluded: int = 0
     sdp_violations: tuple[SdpViolation, ...] = ()
     # False means no SDP check ran, so an empty `sdp_violations` says nothing.
     sdp_enabled: bool = False
@@ -230,6 +245,8 @@ class BriefPayload(BaseModel):
     # brief never runs the direct pass (#343).
     transitive_checked: bool = False
     transitive_unverified_reason: str | None = None
+    unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class BriefLayer(BaseModel):
@@ -237,6 +254,8 @@ class BriefLayer(BaseModel):
 
     name: str
     patterns: tuple[str, ...]
+    # Every third-party package: `patterns` is empty for it.
+    external: bool = False
 
 
 class ForbiddenEdge(BaseModel):
@@ -271,7 +290,7 @@ class LoadBearingModule(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     module: str
-    edit_risk: float
+    edit_risk: float = Field(description=_EDIT_RISK)
 
 
 class InvariantBrief(BaseModel):
@@ -294,7 +313,7 @@ class InvariantBrief(BaseModel):
     # reading the code: a missing import looks like nothing at all.
     required_reach: tuple[RequiredReach, ...] = ()
     acyclic: bool
-    overall: float
+    overall: float = Field(description=_OVERALL)
     components: ScoreComponents
     load_bearing: tuple[LoadBearingModule, ...]
 
@@ -313,6 +332,7 @@ class SnapshotPayload(BaseModel):
     invariant_brief: InvariantBrief
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -334,7 +354,7 @@ class DiffErrorPayload(BaseModel):
 class TrendRowScore(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    overall: float
+    overall: float = Field(description=_OVERALL)
     modularity: float
     acyclicity: float
     depth: float
@@ -367,6 +387,15 @@ class TrendRow(BaseModel):
     inputs: TrendRowInputs
 
 
+class TrendPage(BaseModel):
+    """`archy_score(view="history")`: the newest rows, and how many are recorded."""
+
+    model_config = ConfigDict(frozen=True)
+
+    rows: tuple[TrendRow, ...]
+    total: int
+
+
 class GraphNode(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -375,9 +404,14 @@ class GraphNode(BaseModel):
     path: str | None = None
     is_package: bool | None = None
     opaque_imports: tuple[OpaqueImport, ...] = ()
-    instability: float | None = None
-    propagation_cost: float | None = None
-    edit_risk: float | None = None
+    instability: float | None = Field(None, description=_INSTABILITY)
+    propagation_cost: float | None = Field(None, description=_PROPAGATION)
+    edit_risk: float | None = Field(None, description=_EDIT_RISK)
+    # Cyclomatic complexity of the module's functions; None on an external node.
+    function_count: int | None = None
+    cc_sum: int | None = None
+    cc_max: int | None = None
+    cc_mean: float | None = None
 
 
 class GraphEdge(BaseModel):
@@ -393,6 +427,10 @@ class GraphEdge(BaseModel):
     kinds: tuple[str, ...] = ()
     call_lines: tuple[int, ...] = ()
     type_checking_only: bool = False
+    # Every import behind the edge is inside a function or a PEP 810 `lazy
+    # import`, so it does not run while modules load; how many calls it carries.
+    deferred: bool = False
+    call_count: int = 0
     # The names the link takes from `target`, None when unknown (#1720). Sent only
     # with `include_names`: by default both views were over the size budget with
     # them. Without it the key is left out, since a null would claim they are
@@ -412,6 +450,8 @@ class GraphPayload(BaseModel):
 
     root: str | None
     parse_errors: tuple[str, ...]
+    unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
     nodes: tuple[GraphNode, ...]
     edges: tuple[GraphEdge, ...]
     unresolved: tuple[str, ...] = ()
@@ -424,6 +464,8 @@ class GraphTooLargePayload(BaseModel):
     error: str
     node_count: int
     max_nodes: int
+    unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class GraphSummaryEntry(BaseModel):
@@ -431,9 +473,9 @@ class GraphSummaryEntry(BaseModel):
 
     module: str
     value: float
-    instability: float | None = None
-    propagation_cost: float | None = None
-    edit_risk: float | None = None
+    instability: float | None = Field(None, description=_INSTABILITY)
+    propagation_cost: float | None = Field(None, description=_PROPAGATION)
+    edit_risk: float | None = Field(None, description=_EDIT_RISK)
 
 
 class GraphSummaryPayload(BaseModel):
@@ -443,6 +485,8 @@ class GraphSummaryPayload(BaseModel):
     internal_edge_count: int
     external_edge_count: int
     parse_errors: tuple[str, ...]
+    unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
     top_fan_in: tuple[GraphSummaryEntry, ...]
     top_fan_out: tuple[GraphSummaryEntry, ...]
     top_pagerank: tuple[GraphSummaryEntry, ...]
@@ -458,13 +502,13 @@ class RefactorPriorityEntry(BaseModel):
     module: str
     path: str | None
     lenses: tuple[str, ...]
-    priority: float
+    priority: float = Field(description=_PRIORITY)
     cc_sum: int | None
     churn: int | None
     hotspot_score: int | None
-    edit_risk: float
-    propagation_cost: float
-    instability: float
+    edit_risk: float = Field(description=_EDIT_RISK)
+    propagation_cost: float = Field(description=_PROPAGATION)
+    instability: float = Field(description=_INSTABILITY)
     fan_in: int
     rationale: str
 
@@ -503,6 +547,8 @@ class WhatToRefactorPayload(BaseModel):
     shallow_history: bool = False
     function_file: str | None = None
     functions: tuple[FunctionHotspot, ...] = ()
+    unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class DSMErrorPayload(BaseModel):
@@ -518,6 +564,7 @@ class DSMTooLargePayload(BaseModel):
     cell_count: int
     max_cells: int
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class DuplicateGroupSummary(BaseModel):
@@ -574,6 +621,8 @@ class DuplicatesPayload(BaseModel):
     # The near-miss pass stopped at its budget: the near-miss tier is incomplete.
     near_truncated: bool = False
     note: str | None
+    unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class HealthPayload(HealthReport):

@@ -82,9 +82,10 @@ Add to `src/archy/mcp_payloads.py` (the tool wiring stays in `src/archy/mcp.py`)
 class GraphNode(BaseModel):
     id: str
     external: bool
-    path: str | None = None          # internal only
-    is_package: bool | None = None   # internal only
-    instability: float | None = None # internal only
+    path: str | None = None  # internal only
+    is_package: bool | None = None  # internal only
+    instability: float | None = None  # internal only
+
 
 class GraphEdge(BaseModel):
     source: str
@@ -95,13 +96,17 @@ class GraphEdge(BaseModel):
     call_lines: tuple[int, ...] = ()
     type_checking_only: bool = False
 
+
 class GraphPayload(BaseModel):
     root: str | None
     parse_errors: tuple[str, ...]
     nodes: tuple[GraphNode, ...]
     edges: tuple[GraphEdge, ...]
     unresolved: tuple[str, ...] = ()  # from focus(): refs that matched no internal module
-    unresolved_hints: tuple[UnresolvedHint, ...] = ()  # {ref, did_you_mean}, when a near miss exists (#627)
+    unresolved_hints: tuple[
+        UnresolvedHint, ...
+    ] = ()  # {ref, did_you_mean}, when a near miss exists (#627)
+
 
 # Separate model rather than a `truncated: bool` flag so the typed union
 # (`GraphPayload | GraphTooLargePayload`) forces callers to handle the
@@ -115,10 +120,12 @@ class GraphTooLargePayload(BaseModel):
     node_count: int
     max_nodes: int
 
+
 class GraphSummaryEntry(BaseModel):
     module: str
-    value: float                     # in_degree | out_degree | pagerank | importer_count
+    value: float  # in_degree | out_degree | pagerank | importer_count
     instability: float | None = None
+
 
 class GraphSummaryPayload(BaseModel):
     module_count: int

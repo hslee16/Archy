@@ -21,8 +21,9 @@ from archy.gitlog import changed_files_since
 def changed_since(path: Path, ref: str) -> tuple[list[Path], frozenset[str]]:
     """The files that differ from `ref` as `find_affected` inputs, and which of them git removed.
 
-    Both lists are spelled the way `resolve_changed_paths` will spell them
-    (`PATH / relative`), so a removed file can be recognised in the result.
+    Both are spelled `PATH / relative`, ready for `find_affected`: they must not go
+    through `resolve_changed_paths`, which would join a relative PATH a second time
+    (#1952). So a removed file is recognised in the result by the same spelling.
     Raises ValueError for a path outside git or a ref that is not a commit.
     """
     changed = changed_files_since(path, ref)

@@ -21,7 +21,7 @@ import pytest
 # cannot shadow stdlib/installed imports, mirroring tests/test_supervise.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import mutate  # ty: ignore[unresolved-import]  (added to sys.path above)
+import mutate  # ty: ignore[import-not-found]  (added to sys.path above)
 
 SOURCE = "def same(a, b):\n    assert a == b\n"  # one mutant, so one pick is that one
 MUTANT = "def same(a, b):\n    assert a != b\n"

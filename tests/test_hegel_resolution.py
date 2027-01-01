@@ -19,7 +19,7 @@ import sys
 import tempfile
 import types
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -326,7 +326,7 @@ def run_in_cpython(importer: str, statement: str) -> list[tuple[str, str | None]
 
 
 @contextmanager
-def importable(top: Path) -> Iterator[None]:
+def importable(top: Path) -> Generator[None]:
     """`top` on `sys.path` and no bytecode; the generated modules are forgotten after."""
     sys.path.insert(0, str(top))
     saved = sys.dont_write_bytecode
@@ -368,12 +368,14 @@ def facts_of(module: str, statements: list[tuple[str, str]], prefix: str) -> lis
 
 
 def summarise(edge: dict) -> dict:
+    type_checking_only = all(c == "guard" for c in edge["contexts"])
     return {
         "lines": sorted(edge["statements"]),
         "names": None if None in edge["names"] else sorted(set(edge["names"])),
         "is_relative": edge["relative"],
-        "type_checking_only": all(c == "guard" for c in edge["contexts"]),
-        "deferred": all(c == "def" for c in edge["contexts"]),
+        "type_checking_only": type_checking_only,
+        "deferred": "def" in edge["contexts"]
+        and all(c in ("def", "guard") for c in edge["contexts"]),
     }
 
 

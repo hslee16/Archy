@@ -14,7 +14,7 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import facade_split as fs  # ty: ignore[unresolved-import]  (added to sys.path above)
+import facade_split as fs  # ty: ignore[import-not-found]  (added to sys.path above)
 
 # The tests place edges by line number, so SOURCE has no blank lines: the imports
 # are on lines 1 to 4, and a, b, c and d on lines 5, 6, 7 and 8.

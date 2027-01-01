@@ -45,34 +45,29 @@ that schema) AND a `TextContent` block carrying the same JSON serialized,
 which clients may prefer for token-efficient agent UX. No per-tool opt-in
 is needed.
 
-Two wrapping rules worth knowing:
+One wrapping rule worth knowing:
 
-- A tool whose return is a bare sequence (`list[Cycle]` for `archy_cycles`,
-  `list[TrendRow]` for `archy_score(view='history')`) is wrapped under a
-  top-level `result` key, because `structuredContent` MUST be a JSON object,
-  not an array.
 - A tool whose return is a union (`DiffReport | DiffErrorPayload`,
   `GraphPayload | GraphTooLargePayload`, `DSM | DSMDiff | DSMErrorPayload`)
   is likewise wrapped under `result`, with the union expressed as the
   schema's `anyOf`; every branch (including the `*ErrorPayload` ones) is a
   conforming member, so an in-band error result still validates.
 
-One benign edge: an *empty* sequence return yields `structuredContent`
-`{"result": []}` and either no `TextContent` block (mcp before 2.4) or one
-reading `[]` (2.4.0). The structured form is unambiguous, so this is not a
-correctness gap. tests/test_mcp_*.py lock the whole contract.
+No tool returns a bare sequence (#1959): an empty one reached mcp 1.x clients
+as no content at all. tests/test_mcp_*.py lock the whole contract.
 
 ## Error model
 
 archy maps failures onto MCP's two error mechanisms (2025-06-18 server spec)
 with one convention, so an agent has a single recovery contract:
 
-1. **Protocol error (JSON-RPC, SDK-handled):** unknown tool, or a missing
-   / mistyped required argument. The framework rejects the call; archy does
-   nothing.
+1. **SDK-rejected call -> `isError:true`:** unknown tool, or a missing /
+   mistyped required argument. The framework answers before archy runs, as a
+   tool result rather than a JSON-RPC error.
 2. **Usage error -> `isError:true` (raise):** an invalid argument *value* (e.g.
    `response_format='xml'`, `last_n=0`, `min_risk>1`, `strict_tolerance` outside
-   `[0, 1]`), a project `path` that is
+   `[0, 1]`), arguments that contradict each other, a git ref that is not a
+   commit, a project `path` that is
    not an existing directory (`_project_dir`, same rule as the CLI's
    `click.Path(exists=True, file_okay=False)`), a *malformed* `archy.yaml`
    (`LayerConfigError` from `load_config`), or a project over the scan ceiling
@@ -102,8 +97,10 @@ archy:owns        create_server
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from functools import wraps
+import asyncio
+from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial, wraps
 
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -122,6 +119,7 @@ from archy.mcp_payloads import (
     GraphSummaryPayload,
     GraphTooLargePayload,
 )
+from archy.mcp_printable import printable, serializable
 from archy.mcp_prompts import _register_prompts
 from archy.mcp_runs_brief import archy_brief, archy_conventions, archy_module_view
 from archy.mcp_runs_check import archy_check, archy_cycles, archy_score
@@ -259,16 +257,38 @@ def _with_expected_refusal_as_tool_error(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
         try:
-            return fn(*args, **kwargs)
+            return serializable(fn(*args, **kwargs))
         except (ValueError, LookupError, LayerConfigError, ScanTooLargeError) as exc:
             # A shared validator names a CLI flag; this caller passed an argument (#1565).
-            raise ToolError(argument_message(exc)) from exc
+            raise ToolError(printable(argument_message(exc))) from exc
         except OSError as exc:
             if not is_unusable_path(exc):
                 raise
-            raise ToolError(unusable_path_message(exc)) from exc
+            raise ToolError(printable(unusable_path_message(exc))) from exc
 
     return wrapped
+
+
+# One thread, so tools still run one at a time. They are not safe side by side:
+# `contracts` changes the process's working directory, which a relative path in
+# another call is read against.
+_TOOL_THREAD = ThreadPoolExecutor(max_workers=1, thread_name_prefix="archy-tool")
+
+
+def _off_the_event_loop(fn: Callable[..., object]) -> Callable[..., Awaitable[object]]:
+    """Run a tool on `_TOOL_THREAD`, so the server keeps reading while it works (#1955).
+
+    mcp 1.x calls a sync tool on its event loop: nothing else, a ping or a
+    cancellation included, was read until it returned. A cancelled call that has
+    not started is dropped; a running one still finishes, and sends nothing.
+    """
+
+    @wraps(fn)
+    async def awaited(*args: object, **kwargs: object) -> object:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(_TOOL_THREAD, partial(fn, *args, **kwargs))
+
+    return awaited
 
 
 class _Tool(BaseModel):
@@ -399,7 +419,7 @@ def _register_tools(server: Server) -> None:
             annotations=row.annotations,
             description=row.description,
         )
-        register(_with_expected_refusal_as_tool_error(row.function))
+        register(_off_the_event_loop(_with_expected_refusal_as_tool_error(row.function)))
 
     # removed v0.41 (#267): archy_status demoted off the agent surface. Index
     # freshness is diagnostic plumbing, not a mid-task decision (every tool

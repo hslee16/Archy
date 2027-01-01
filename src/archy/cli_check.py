@@ -28,6 +28,7 @@ from archy.cli_render_check import (
     _contracts_to_text,
     _coverage_to_json,
     _coverage_to_text,
+    _excluded_type_checking_to_text,
     _forbid_not_run,
     _pattern_hints_to_text,
     _presence_to_text,
@@ -51,6 +52,7 @@ from archy.graph_discovery import unmatched_excludes
 from archy.graph_models import LayerConfigError
 from archy.layers_check import (
     compute_coverage,
+    count_excluded_type_checking,
     find_reach_violations,
     find_sdp_violations,
     find_violations,
@@ -179,6 +181,8 @@ class _CheckRun(BaseModel):
     config: LayerConfig
     coverage: LayerCoverage
     violations: tuple[Violation, ...]
+    # Type-only violations the config told `forbid` to leave out (#1942).
+    type_checking_violations_excluded: int = 0
     reach_violations: tuple[ReachViolation, ...]
     sdp_violations: tuple[SdpViolation, ...]
     presence_fails: bool
@@ -229,6 +233,7 @@ def _check_scan(
         config=config,
         coverage=coverage,
         violations=tuple(violations),
+        type_checking_violations_excluded=count_excluded_type_checking(g, config),
         reach_violations=tuple(reach_violations),
         sdp_violations=sdp_violations,
         presence_fails=presence_fails,
@@ -276,6 +281,7 @@ def _check_payload(run: _CheckRun) -> dict:
         "passed": not _check_fails(run),
         "config_path": str(run.config_path),
         "violations": _violations_to_json(list(run.violations)),
+        "type_checking_violations_excluded": run.type_checking_violations_excluded,
         "required_violations": [v.model_dump(mode="json") for v in run.reach_violations],
         "sdp_violations": _sdp_violations_to_json(list(run.sdp_violations)),
         "sdp_enabled": run.config.sdp.enabled,
@@ -302,6 +308,7 @@ def _check_payload(run: _CheckRun) -> dict:
 def _echo_check_text(run: _CheckRun, *, show_unlayered: bool) -> None:
     config, coverage = run.config, run.coverage
     click.echo(_violations_to_text(list(run.violations), run.config_path, coverage, config))
+    _echo_if(_excluded_type_checking_to_text(run.type_checking_violations_excluded))
     if config.required:
         click.echo(_reach_violations_to_text(list(run.reach_violations), config.required))
     click.echo(_coverage_to_text(coverage))

@@ -12,7 +12,7 @@ import pytest
 # bench/ is not a package; append it, mirroring tests/test_agent_footprint.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import agent_footprint as af  # ty: ignore[unresolved-import]  (added to sys.path above)
+import agent_footprint as af  # ty: ignore[import-not-found]  (added to sys.path above)
 
 # One assistant message with one Read: 3 input tokens, 4 output tokens.
 _TRANSCRIPT = json.dumps(

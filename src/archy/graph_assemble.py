@@ -1,21 +1,22 @@
 """Assembling the import graph from parsed modules, and reading it back out.
 
 archy:owns        AssemblyInputs, assemble_from_inputs, assemble_graph,
-                  assembly_inputs, graph_to_dict, internal_module_count,
-                  internal_subgraph, unparsed_files, zero_modules_reason
+                  assembly_inputs, graph_to_dict, internal_subgraph, unparsed_files,
+                  zero_modules_reason
 archy:mirrored-by assemble_from_inputs -> archy.graph, archy.simulate_move,
                   archy.watcher, assemble_graph -> archy.cli_history, archy.graph,
                   archy.index, bench.pattern_detection, assembly_inputs -> archy.graph,
                   archy.simulate_move, archy.watcher, graph_to_dict -> archy.cli_graph,
                   archy.graph, archy.mcp_runs_graph, bench.index_replay,
-                  internal_module_count -> archy.cli_history, archy.graph,
-                  archy.mcp_runs_check, zero_modules_reason -> archy.cli_history,
-                  archy.graph, archy.mcp_runs_check, archy.score_compare
+                  unparsed_files -> archy.cli_git, archy.graph, archy.mcp_runs_git,
+                  zero_modules_reason -> archy.cli_history, archy.graph,
+                  archy.mcp_runs_check, archy.score_compare
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
@@ -28,8 +29,9 @@ from archy.graph_reexports import _build_reexports
 from archy.graph_resolve import (
     Reexports,
     _absolute_import,
+    _Alias,
     _build_alias_table,
-    _merge_names,
+    _in_tests_home,
     _resolve_call_target,
     _resolve_target_names,
 )
@@ -37,7 +39,7 @@ from archy.instability import compute_instability
 from archy.parse_models import CallRef, FunctionComplexity, ImportRef, ParseResult
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
-from archy.scan_caveats import ScanCaveats, record_scan_caveats
+from archy.scan_caveats import ScanCaveats, record_scan_caveats, scan_caveats
 
 
 class AssemblyInputs(BaseModel):
@@ -108,6 +110,8 @@ def assemble_from_inputs(
     aliases = {alias: m.qualname for m in modules for alias in m.aliases}
     qualname_set = {m.qualname for m in modules} | aliases.keys()
 
+    parse_results = _with_own_tests(modules, parse_results, qualname_set)
+
     graph: nx.DiGraph = nx.DiGraph()
     _add_module_nodes(graph, modules, parse_results)
     resolver = _Resolver(
@@ -115,6 +119,7 @@ def assemble_from_inputs(
         reexports=_build_reexports(modules, parse_results, qualname_set),
         aliases=aliases,
     )
+    graph.graph["literal_imports"] = ()
     parse_errors = _add_import_edges(graph, modules, parse_results, resolver)
     _add_call_edges(graph, modules, parse_results, resolver)
 
@@ -141,10 +146,36 @@ def assemble_from_inputs(
         ScanCaveats(
             unreadable_dirs=inputs.unreadable_dirs,
             unparsed_files=unparsed_files,
-            namespace_gaps=find_namespace_gaps(graph, (inputs.resolved_root, inputs.package_dirs)),
+            namespace_gaps=find_namespace_gaps(
+                graph, parse_results, (inputs.resolved_root, inputs.package_dirs)
+            ),
         ),
     )
     return graph
+
+
+def _with_own_tests(
+    modules: list[Module], parse_results: dict[str, ParseResult], names: set[str]
+) -> dict[str, ParseResult]:
+    """Read `tests.x` in a renamed member as that member's own `tests.x` (#1932)."""
+    members = [m for m in modules if m.tests_homes]
+    if not members:
+        return parse_results
+    own = dict(parse_results)
+    for m in members:
+        result = parse_results[m.qualname]
+        own[m.qualname] = result.model_copy(
+            update={
+                field: tuple(_in_home(ref, m.tests_homes, names) for ref in getattr(result, field))
+                for field in ("imports", "dynamic_imports")
+            }
+        )
+    return own
+
+
+def _in_home(ref: ImportRef, homes: tuple[str, ...], names: set[str]) -> ImportRef:
+    own = _in_tests_home(ref.module, homes, names)
+    return ref if own == ref.module else ref.model_copy(update={"module": own})
 
 
 def _entrypoints(
@@ -230,6 +261,7 @@ def _add_import_edges(
         if result.has_errors:
             parse_errors.append(m.qualname)
         _add_module_import_edges(graph, m, result, resolver)
+    _seal_edges(graph)
     return parse_errors
 
 
@@ -266,7 +298,14 @@ def _add_literal_import_edges(
             continue
         module = resolver.module_of(target, m.qualname)
         if module is not None:
-            _add_or_extend_edge(graph, (m.qualname, module), ref, None)
+            _add_literal_edge(graph, (m.qualname, module), ref)
+
+
+def _add_literal_edge(graph: nx.DiGraph, pair: tuple[str, str], ref: ImportRef) -> None:
+    """The edge, and a note of it: `archy contracts` adds it to grimp's graph (#1939)."""
+    _add_or_extend_edge(graph, pair, ref, None)
+    if not ref.type_checking:  # never run, whatever the contracts exclude
+        graph.graph["literal_imports"] += (pair,)
 
 
 def _add_call_edges(
@@ -300,21 +339,35 @@ def _add_module_call_edges(
     for call in result.calls:
         at_runtime = None if call.type_checking else _call_end(call, run, resolver, m)
         if at_runtime is not None:
-            _add_or_extend_call_edge(graph, (m.qualname, at_runtime), call, runs=True)
+            _add_or_extend_call_edge(
+                graph,
+                (m.qualname, at_runtime.target),
+                call,
+                runs=True,
+                deferred=at_runtime.deferred,
+            )
         # Where a type checker reads the call, when that is somewhere else (#1828).
         checked = _call_end(call, seen, resolver, m)
-        if checked not in (None, at_runtime):
-            _add_or_extend_call_edge(graph, (m.qualname, checked), call, runs=False)
+        runtime_target = None if at_runtime is None else at_runtime.target
+        if checked is not None and checked.target != runtime_target:
+            _add_or_extend_call_edge(
+                graph, (m.qualname, checked.target), call, runs=False, deferred=False
+            )
 
 
 def _call_end(
-    call: CallRef, alias_table: dict[str, str], resolver: _Resolver, m: Module
-) -> str | None:
-    """The other module `call` lands in when names mean what `alias_table` says, if any."""
-    target = _resolve_call_target(call, alias_table, resolver.qualname_set)
-    if target is not None:
-        target = resolver.module_of(target, m.qualname)
-    return None if target == m.qualname else target
+    call: CallRef, alias_table: dict[str, _Alias], resolver: _Resolver, m: Module
+) -> _Alias | None:
+    """The other module `call` lands in when names mean what `alias_table` says, if any.
+
+    The flag says whether the import that binds the call's name is deferred; a
+    call through such an import runs only when that import does (#2276).
+    """
+    resolved = _resolve_call_target(call, alias_table, resolver.qualname_set)
+    if resolved is None:
+        return None
+    target = resolver.module_of(resolved.target, m.qualname)
+    return None if target in (None, m.qualname) else _Alias(target, resolved.deferred)
 
 
 def graph_to_dict(graph: nx.DiGraph) -> dict:
@@ -335,6 +388,7 @@ def graph_to_dict(graph: nx.DiGraph) -> dict:
     return {
         "root": graph.graph.get("root"),
         "parse_errors": list(graph.graph.get("parse_errors", ())),
+        "unparsed_files": list(scan_caveats(graph).unparsed_files),
         "nodes": [
             {
                 "id": n,
@@ -367,11 +421,6 @@ def internal_subgraph(graph: nx.DiGraph) -> nx.DiGraph:
     return internal
 
 
-def internal_module_count(graph: nx.DiGraph) -> int:
-    """How many nodes of `graph` are internal modules, by the same rule as `internal_subgraph`."""
-    return sum(1 for _, d in graph.nodes(data=True) if not d.get("external"))
-
-
 def zero_modules_reason(path: Path, verdict: str, unreadable: tuple[str, ...] = ()) -> str:
     """Why a scan that found no internal modules cannot support a verdict (#523).
 
@@ -395,6 +444,34 @@ def _add_kind(data: dict, kind: str) -> None:
         data["kinds"] = (*kinds, kind)
 
 
+def _seal_edges(graph: nx.DiGraph) -> None:
+    """Turn what repeated imports accumulated into the tuples an edge carries.
+
+    Appending in place and converting once is linear; a tuple rebuilt on every
+    repeat of an import was not (#1949).
+    """
+    for _, _, data in graph.edges(data=True):
+        if isinstance(data.get("lines"), list):
+            data["lines"] = tuple(data["lines"])
+        if isinstance(data.get("names"), set):
+            data["names"] = tuple(sorted(data["names"]))
+
+
+def _record_repeat(data: dict[str, object], line: int, names: tuple[str, ...] | None) -> None:
+    """Add a further statement's line and names to an edge `_seal_edges` has yet to close."""
+    lines = data["lines"]
+    if not isinstance(lines, list):
+        lines = data["lines"] = [*cast("tuple[int, ...]", lines)]
+    lines.append(line)
+    known = data["names"]
+    if known is None or names is None:
+        data["names"] = None  # unknown if any statement's names are
+        return
+    if not isinstance(known, set):
+        known = data["names"] = {*cast("tuple[str, ...]", known)}
+    known.update(names)
+
+
 def _add_or_extend_edge(
     graph: nx.DiGraph,
     pair: tuple[str, str],
@@ -405,8 +482,7 @@ def _add_or_extend_edge(
     src, dst = pair
     if graph.has_edge(src, dst):
         data = graph[src][dst]
-        data["names"] = _merge_names(data["names"], names)
-        data["lines"] = (*data.get("lines", ()), ref.line)
+        _record_repeat(data, ref.line, names)
         # `any`, not first-seen: a pair written `from pkg.b import x` then
         # `from .b import y` really does contain a relative import, and which
         # of the two came first is not something a caller can predict. This
@@ -414,11 +490,13 @@ def _add_or_extend_edge(
         data["is_relative"] = bool(data.get("is_relative", False)) or ref.is_relative
         # `and`, the opposite aggregate: one unguarded import makes the edge a
         # runtime dependency whatever else sits under TYPE_CHECKING (#520).
-        data["type_checking_only"] = bool(data.get("type_checking_only", False)) and (
-            ref.type_checking
-        )
-        # `and` again: one eager import makes the edge an import-time one (#1191).
-        data["deferred"] = bool(data.get("deferred", False)) and ref.deferred
+        prev_tc = bool(data.get("type_checking_only", False))
+        prev_deferred = bool(data.get("deferred", False))
+        prev_eager = not (prev_tc or prev_deferred)
+        ref_eager = not (ref.type_checking or ref.deferred)
+        data["type_checking_only"] = prev_tc and ref.type_checking
+        # An edge runs at import time only if some site is neither guarded nor deferred (#2247).
+        data["deferred"] = (prev_deferred or ref.deferred) and not (prev_eager or ref_eager)
         _add_kind(data, "import")
     else:
         graph.add_edge(
@@ -439,6 +517,7 @@ def _add_or_extend_call_edge(
     call: CallRef,
     *,
     runs: bool,
+    deferred: bool,
 ) -> None:
     """Attach call-site data to an edge, creating it if no import edge exists.
 
@@ -449,6 +528,12 @@ def _add_or_extend_call_edge(
     `runs` is False for a call only a type checker follows: one in a branch
     that never runs, or one whose name only an `if TYPE_CHECKING:` import
     binds. It leaves a TYPE_CHECKING-only edge as it is (#1828).
+
+    `deferred` is True when the import the call resolves through is deferred,
+    so the call only runs when that import does (#2276). It is ignored when
+    `runs` is False, since such a call adds no runtime path. On an edge that
+    already has one, `and` aggregates like the import path (#1191): one eager
+    import or call keeps the edge an import-time one.
     """
     src, dst = pair
     if dst not in graph:
@@ -459,7 +544,17 @@ def _add_or_extend_call_edge(
         data["call_count"] = data.get("call_count", 0) + 1
         # A call that runs is a runtime reference, so it ends any
         # TYPE_CHECKING-only claim the import pass made for this edge (#520).
-        data["type_checking_only"] = bool(data.get("type_checking_only", False)) and not runs
+        was_type_checking_only = bool(data.get("type_checking_only", False))
+        data["type_checking_only"] = was_type_checking_only and not runs
+        if runs:
+            # A TYPE_CHECKING-only edge had no runtime path to defer; the
+            # first runtime call decides. Otherwise `and` keeps one eager
+            # import or call from being hidden behind a deferred one.
+            data["deferred"] = (
+                deferred
+                if was_type_checking_only
+                else bool(data.get("deferred", False)) and deferred
+            )
         _add_kind(data, "call")
     else:
         graph.add_edge(
@@ -471,7 +566,7 @@ def _add_or_extend_call_edge(
             call_lines=[call.line],
             call_count=1,
             type_checking_only=not runs,
-            deferred=False,
+            deferred=runs and deferred,
             names=None,
         )
 

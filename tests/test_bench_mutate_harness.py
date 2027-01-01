@@ -10,8 +10,8 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import _mutants  # ty: ignore[unresolved-import]  (added to sys.path above)
-import mutate  # ty: ignore[unresolved-import]  (added to sys.path above)
+import _mutants  # ty: ignore[import-not-found]  (added to sys.path above)
+import mutate  # ty: ignore[import-not-found]  (added to sys.path above)
 
 
 def _exits(code: int, said: str = "") -> list[str]:

@@ -20,7 +20,6 @@ module scope doesn't have a CC analogue.
 archy:owns        FunctionFeatures, compute_function_complexity,
                   extract_function_features, extract_token_bags, walk_functions
 archy:mirrored-by FunctionFeatures -> archy.duplicates, archy.smell_diff,
-                  _node_text -> archy.parse_strings, archy.parser,
                   extract_function_features -> archy.duplicates, archy.smell_diff,
                   extract_token_bags -> archy.duplicates,
                   bench.duplicates_recall_experiment, bench.embedding_oracle_a_target
@@ -30,17 +29,20 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
+from collections.abc import Iterator
+from typing import NamedTuple
 
-import tree_sitter_python as tsp
 from pydantic import BaseModel, ConfigDict
-from tree_sitter import Language, Node, Parser
+from tree_sitter import Node, Parser, Query, QueryCursor, TreeCursor
 
+from archy.parse_gaps import readable
 from archy.parse_models import FunctionComplexity
-
-PY_LANGUAGE = Language(tsp.language())
+from archy.parse_strings import PY_LANGUAGE, _node_text
 
 # Definitions that open a new naming scope.
 _SCOPE_NODE_TYPES = frozenset({"function_definition", "class_definition"})
+_LEFT_OUT = _SCOPE_NODE_TYPES | {"comment"}
+_DEFINITIONS = Query(PY_LANGUAGE, "[(function_definition) (class_definition)] @d")
 
 _BRANCH_NODE_TYPES = frozenset(
     {
@@ -62,12 +64,8 @@ _BRANCH_NODE_TYPES = frozenset(
 
 
 def _parse(source: bytes):
-    return Parser(PY_LANGUAGE).parse(source)
-
-
-def _node_text(node, source: bytes) -> str:
-    """The source a node spans. Undecodable bytes are replaced, never raised."""
-    return source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
+    # Only the tree is kept: its offsets index `source` too (#1937).
+    return readable(source, Parser(PY_LANGUAGE).parse)[1]
 
 
 def compute_function_complexity(source: bytes) -> tuple[FunctionComplexity, ...]:
@@ -107,34 +105,37 @@ def walk_functions(root_node, source: bytes) -> tuple[FunctionComplexity, ...]:
     return tuple(out)
 
 
-def _walk_function_defs(node, source: bytes, visit, scope: tuple[str, ...] = ()) -> None:
-    """Depth-first walk calling `visit(function_definition_node, scope)` per function.
+def _walk_function_defs(root, source: bytes, visit) -> None:
+    """Call `visit(function_definition_node, scope)` per function, in source order.
 
-    Owns the scope-tracking traversal skeleton (functions and classes extend the
-    dotted scope; other nodes recurse unchanged) so callers supply only the
-    per-function payload. `scope` is the tuple of enclosing class/function names.
-
-    Uses an explicit stack (same idea as `_walk_body_tokens`) so a deep
-    expression tree (e.g. a 1,000-term concatenation) cannot blow the
-    CPython recursion limit and abort the whole scan (#650).
+    `scope` is the tuple of enclosing class/function names. A query finds the
+    definitions, so no other node reaches Python, and a deep expression tree
+    cannot blow the recursion limit (#650).
     """
-    stack = [(node, scope)]
-    while stack:
-        current, current_scope = stack.pop()
-        if current.type in _SCOPE_NODE_TYPES:
-            name = _name_of(current, source)
-            if current.type == "function_definition":
-                visit(current, current_scope)
-            body = current.child_by_field_name("body")
-            children = body.named_children if body is not None else ()
-            next_scope = (*current_scope, name)
-            # Push in reverse so the first child is visited first (DFS order).
-            for child in reversed(children):
-                stack.append((child, next_scope))
+    found = QueryCursor(_DEFINITIONS).captures(root).get("d", [])
+    # The definitions around the current one.
+    open_: list[_Definition] = []
+    for node in sorted(found, key=lambda n: (n.start_byte, -n.end_byte)):
+        while open_ and node.start_byte >= open_[-1].end:
+            open_.pop()
+        if open_ and not open_[-1].holds(node):
             continue
-        children = current.named_children
-        for child in reversed(children):
-            stack.append((child, current_scope))
+        scope = open_[-1].scope if open_ else ()
+        if node.type == "function_definition":
+            visit(node, scope)
+        body = node.child_by_field_name("body")
+        open_.append(_Definition(node.end_byte, body, (*scope, _name_of(node, source))))
+
+
+class _Definition(NamedTuple):
+    end: int
+    body: Node | None
+    scope: tuple[str, ...]  # of what the body defines
+
+    def holds(self, node: Node) -> bool:
+        """True when `node` is in the body. Broken source can put one outside it."""
+        body = self.body
+        return body is not None and body.start_byte <= node.start_byte < body.end_byte
 
 
 # Leaf/literal node types folded to a single placeholder token so that two
@@ -194,36 +195,71 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
     count = 1
     tokens: list[str] = []
     docstring = _docstring_statement(body)
-    stack = [body]
-    while stack:
-        n = stack.pop()
-        t = n.type
-        if t in _SCOPE_NODE_TYPES:
-            # Nested definitions get their own row; their branches and shape
-            # must not inflate the enclosing function.
-            continue
-        if n == docstring or t == "comment":
+    for n, t in _shape_nodes(body):
+        if n == docstring:
             continue
         if t in _STR_TYPES:
             tokens.append("STR")
             count += _count_interpolation_branches(n)
             continue
-        if t in _BRANCH_NODE_TYPES and not (t == "case_clause" and _is_irrefutable_case(n)):
-            count += 1
+        count += _is_branch(n, t)
         if t != "parenthesized_expression":
             tokens.append(_TOKEN.get(t, t))
-        stack.extend(reversed(_shape_children(n)))
     return count, tokens
 
 
-def _shape_children(node: Node) -> list[Node]:
-    """`node`'s children, without the punctuation that only lays it out."""
+def _is_branch(node: Node, node_type: str) -> bool:
+    if node_type == "case_clause":
+        return not _is_irrefutable_case(node)
+    return node_type in _BRANCH_NODE_TYPES
+
+
+def _shape_nodes(body: Node) -> Iterator[tuple[Node, str]]:
+    """`body` and the nodes under it that shape it, in pre-order, with their types.
+
+    Left out, subtrees and all: nested definitions (they get their own row),
+    comments, layout punctuation and the docstring's insides. A string is
+    yielded and not entered. A cursor, so no node builds a list of its children.
+    """
+    docstring = _docstring_statement(body)
+    cursor = body.walk()
+    # For each ancestor of the cursor, the child types that only lay it out.
+    dropped: list[frozenset[str]] = [frozenset()]
+    while True:
+        n = cursor.node
+        assert n is not None
+        t = n.type
+        kept = t not in dropped[-1] and t not in _LEFT_OUT
+        if kept:
+            yield n, t
+        if kept and _is_entered(n, t, docstring) and cursor.goto_first_child():
+            dropped.append(_layout_types(n))
+        elif not _next_branch(cursor, dropped):
+            return
+
+
+def _is_entered(node: Node, node_type: str, docstring: Node | None) -> bool:
+    return node_type not in _STR_TYPES and node != docstring
+
+
+def _next_branch(cursor: TreeCursor, dropped: list[frozenset[str]]) -> bool:
+    """Move past the current subtree; False once the walk is back at its root."""
+    while len(dropped) > 1:  # the first entry is `body`'s, which has no sibling
+        if cursor.goto_next_sibling():
+            return True
+        cursor.goto_parent()
+        dropped.pop()
+    return False
+
+
+def _layout_types(node: Node) -> frozenset[str]:
+    """The types of `node`'s children that are punctuation only laying it out."""
     dropped = _SEPARATORS
     if node.type in _GROUPED_TYPES:
         dropped = dropped | _PARENS
     if _comma_makes_a_sequence(node):
         dropped = dropped - {","}
-    return [c for c in node.children if c.type not in dropped]
+    return dropped
 
 
 def _comma_makes_a_sequence(node: Node) -> bool:

@@ -18,6 +18,14 @@ from pydantic import BaseModel, ConfigDict
 from archy.affected import Affected, find_affected
 from archy.affected_since import changed_since, trust_git_deletions
 from archy.affected_workspace import with_workspace_members
+from archy.argument_bounds import (
+    AFFECTED_DEPTH,
+    DIRECTIONS,
+    FOCUS_DEPTH,
+    MAX_NODES,
+    TOP_N,
+    require_one_of,
+)
 from archy.coupling import (
     DEFAULT_MIN_CONFIDENCE,
     DEFAULT_MIN_SUPPORT,
@@ -35,8 +43,37 @@ from archy.gitlog import (
 from archy.graph_assemble import graph_to_dict
 from archy.graph_hints import hint_unresolved, resolve_modules, suggest_modules
 from archy.graph_models import UnresolvedHint
-from archy.impact import DEFAULT_MAX_CHAINS, Impact, find_impact
+from archy.impact import DEFAULT_MAX_CHAINS, DEFAULT_MAX_IMPACTED, Impact, find_impact
 from archy.instability import compute_instability, without_self_imports
+from archy.mcp_params import (
+    AffectedDepth,
+    AffectedDepthAlias,
+    BaselinePathAlias,
+    CellWeight,
+    Depth,
+    DepthAlias,
+    Direction,
+    DsmBaseline,
+    DsmFocus,
+    Files,
+    Focus,
+    FocusDepth,
+    FocusDepthAlias,
+    GraphInternalOnly,
+    Grouping,
+    ImpactCoChange,
+    ImpactSince,
+    IncludeNames,
+    MaxChains,
+    MaxImpacted,
+    MaxNodes,
+    Mode,
+    Package,
+    ProjectPath,
+    ResponseFormat,
+    TestFilter,
+    TopN,
+)
 from archy.mcp_payloads import (
     DSMErrorPayload,
     DSMTooLargePayload,
@@ -49,11 +86,15 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_runs_core import (
     _load_graph,
+    _module_files,
     _rank_desc,
     _validate_group_by,
     _validate_response_format,
     _validate_weight,
+    refuse_unused,
+    require_alias_bound,
     resolve_against,
+    take_alias,
     validate_impact_mode,
 )
 from archy.mcp_tools_common import _inside_project, _project_dir
@@ -61,6 +102,7 @@ from archy.path_kinds import is_test_path, project_relative_path
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
 from archy.run_all import refuse_outside_unless_run_all
+from archy.scan_caveats import record_scan_caveats, scan_caveats
 from archy.scan_config import resolve_run_all
 
 
@@ -76,7 +118,8 @@ def run_impact(
     if max_chains == 0:
         raise ValueError("max_chains must be negative (for all) or positive (for a limit); got 0")
     graph = _load_graph(path, internal_only=True)
-    result = find_impact(graph, resolve_changed_paths(path, files), max_chains=max_chains)
+    named = [Path(f) for f in _module_files(path, [str(f) for f in files], graph)]
+    result = find_impact(graph, resolve_changed_paths(path, named), max_chains=max_chains)
     if not co_change or not result.changed:
         return result
     return _with_co_changed(path, graph, result)
@@ -115,7 +158,8 @@ def run_affected(
 ) -> Affected:
     _require_files(files)
     refuse_outside_unless_run_all(path, files, resolve_run_all(path))
-    return _affected(path, resolve_changed_paths(path, files), depth, test_filter)
+    named = [Path(f) for f in _module_files(path, [str(f) for f in files])]
+    return _affected(path, resolve_changed_paths(path, named), depth, test_filter)
 
 
 def run_affected_since(
@@ -127,7 +171,7 @@ def run_affected_since(
 ) -> Affected:
     """`run_affected` with the changed files read from git, as `affected --since`."""
     files, removed = changed_since(path, since)
-    result = _affected(path, resolve_changed_paths(path, files), depth, test_filter)
+    result = _affected(path, files, depth, test_filter)
     return trust_git_deletions(result, removed)
 
 
@@ -188,6 +232,7 @@ def require_since_alone(mode: str, files: list[str] | None) -> None:
 # The mode each single-mode argument of `archy_impact` belongs to.
 _ARGUMENT_MODE = {
     "max_chains": "blast",
+    "max_impacted": "blast",
     "co_change": "blast",
     "depth": "affected",
     "test_filter": "affected",
@@ -207,16 +252,9 @@ def _require_files(files: list[Path]) -> None:
         raise ValueError("pass at least one file (got files=[])")
 
 
-def _require_at_least_one(name: str, value: int) -> None:
-    if value < 1:
-        raise ValueError(f"{name} must be >= 1; got {value}")
-
-
 def _validate_direction_depth(direction: str, depth: int) -> None:
-    if direction not in ("in", "out", "both"):
-        raise ValueError(f"direction must be 'in', 'out', or 'both'; got {direction!r}")
-    if depth < 0:
-        raise ValueError(f"depth must be >= 0; got {depth}")
+    require_one_of("direction", direction, DIRECTIONS)
+    FOCUS_DEPTH.require("depth", depth)
 
 
 def _ego_nodes(graph, seeds, depth: int) -> set[str]:
@@ -311,7 +349,7 @@ def _external_dep_counts(graph, internal_set: set[str]) -> dict[str, int]:
 
 
 def run_graph_summary(path: Path, *, top_n: int) -> GraphSummaryPayload:
-    _require_at_least_one("top_n", top_n)
+    TOP_N.require("top_n", top_n)
 
     graph = _load_graph(path, internal_only=False)
     internal = [n for n, d in graph.nodes(data=True) if not d.get("external")]
@@ -341,6 +379,8 @@ def run_graph_summary(path: Path, *, top_n: int) -> GraphSummaryPayload:
         internal_edge_count=internal_view.number_of_edges(),
         external_edge_count=_external_edge_count(graph, internal_set),
         parse_errors=tuple(graph.graph.get("parse_errors", ())),
+        unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         top_fan_in=_summary_entries(list(fan_in), top_n, metrics),
         top_fan_out=_summary_entries(list(fan_out), top_n, metrics),
         top_pagerank=_summary_entries(list(pr_sorted), top_n, metrics),
@@ -356,7 +396,7 @@ def run_graph_dump(
     max_nodes: int,
     include_names: bool = False,
 ) -> GraphPayload | GraphTooLargePayload:
-    _require_at_least_one("max_nodes", max_nodes)
+    MAX_NODES.require("max_nodes", max_nodes)
     graph = _load_graph(path, internal_only=internal_only)
     node_count = graph.number_of_nodes()
     if node_count > max_nodes:
@@ -370,6 +410,8 @@ def run_graph_dump(
             ),
             node_count=node_count,
             max_nodes=max_nodes,
+            unparsed_files=scan_caveats(graph).unparsed_files,
+            unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         )
     return _graph_payload_from(graph, with_names=include_names)
 
@@ -378,6 +420,36 @@ NAMES_NEED_EDGES = (
     "include_names adds names to edges, and the summary lists no edges. "
     "Pass focus=[...] or response_format='full' to get them, or drop include_names."
 )
+
+
+def _refuse_unread_graph_arguments(
+    *,
+    response_format: str,
+    focused: bool,
+    depth: int,
+    direction: str,
+    internal_only: bool,
+    max_nodes: int,
+    top_n: int,
+) -> None:
+    """Refuse what the focused view, the summary or the dump would not read (#1964)."""
+    summary = not focused and response_format == "summary"
+    dump = not focused and response_format == "full"
+    refuse_unused(
+        {"depth": not focused and depth != 2, "direction": not focused and direction != "both"},
+        needs="focus=[...]",
+    )
+    refuse_unused(
+        {"internal_only": summary and not internal_only},
+        needs="focus=[...] or response_format='full'",
+    )
+    refuse_unused(
+        {"max_nodes": not dump and max_nodes != 500},
+        needs="response_format='full' and no focus",
+    )
+    refuse_unused(
+        {"top_n": not summary and top_n != 20}, needs="response_format='summary' and no focus"
+    )
 
 
 def run_graph(
@@ -407,8 +479,17 @@ def run_graph(
     """
     _validate_response_format(response_format)
     _validate_direction_depth(direction, depth)
-    _require_at_least_one("max_nodes", max_nodes)
-    _require_at_least_one("top_n", top_n)
+    MAX_NODES.require("max_nodes", max_nodes)
+    TOP_N.require("top_n", top_n)
+    _refuse_unread_graph_arguments(
+        response_format=response_format,
+        focused=bool(focus),
+        depth=depth,
+        direction=direction,
+        internal_only=internal_only,
+        max_nodes=max_nodes,
+        top_n=top_n,
+    )
     if focus:
         return run_graph_focus(
             path,
@@ -447,11 +528,15 @@ def run_dsm(
     never pays for a full build only to fail on a raw pydantic error (#645).
     """
     _validate_response_format(response_format)
-    if focus_depth < 0:
-        raise ValueError(f"focus_depth must be >= 0; got {focus_depth}")
+    FOCUS_DEPTH.require("focus_depth", focus_depth)
+    refuse_unused({"focus_depth": focus is None and focus_depth != 1}, needs="focus=<module>")
     _validate_group_by(group_by)
     _validate_weight(weight)
     graph = _load_graph(path, internal_only=False)
+    if focus is not None and focus not in graph:
+        # A path to the module's file, as `archy_check` and others report it (#1958).
+        named, _ = resolve_modules(graph, [focus], project_root=path)
+        focus = named[0] if named else focus
     current = build_dsm(
         graph,
         group_by=cast(GroupBy, group_by),
@@ -490,6 +575,7 @@ def _dsm_capped(current: DSM) -> DSM | DSMTooLargePayload:
             cell_count=len(current.cells),
             max_cells=DEFAULT_MAX_DSM_CELLS,
             unparsed_files=current.unparsed_files,
+            unreadable_dirs=current.unreadable_dirs,
         )
     return current
 
@@ -506,6 +592,7 @@ def _carry_graph_meta(source, target) -> None:
     """Copy the two graph attributes a payload reads onto a subgraph built from `source`."""
     target.graph["root"] = source.graph.get("root")
     target.graph["parse_errors"] = source.graph.get("parse_errors", ())
+    record_scan_caveats(target, scan_caveats(source))
 
 
 def _graph_payload_from(
@@ -526,6 +613,10 @@ def _graph_payload_from(
             instability=n.get("instability"),
             propagation_cost=n.get("propagation_cost"),
             edit_risk=n.get("edit_risk"),
+            function_count=n.get("function_count"),
+            cc_sum=n.get("cc_sum"),
+            cc_max=n.get("cc_max"),
+            cc_mean=n.get("cc_mean"),
         )
         for n in data["nodes"]
     )
@@ -538,6 +629,8 @@ def _graph_payload_from(
             kinds=tuple(e.get("kinds", ())),
             call_lines=tuple(e.get("call_lines", ())),
             type_checking_only=bool(e.get("type_checking_only", False)),
+            deferred=bool(e.get("deferred", False)),
+            call_count=e.get("call_count", 0),
             **({"names": e.get("names")} if with_names else {}),
         )
         for e in data["edges"]
@@ -545,6 +638,8 @@ def _graph_payload_from(
     return GraphPayload(
         root=data["root"],
         parse_errors=tuple(data["parse_errors"]),
+        unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         nodes=nodes,
         edges=edges,
         unresolved=unresolved,
@@ -553,21 +648,28 @@ def _graph_payload_from(
 
 
 def archy_impact(
-    path: str,
-    files: list[str] | None = None,
-    mode: str = "blast",
-    max_chains: int = DEFAULT_MAX_CHAINS,
-    depth: int | None = None,
-    test_filter: str | None = None,
-    co_change: bool = False,
-    since: str | None = None,
+    path: ProjectPath,
+    files: Files = None,
+    mode: Mode = "blast",
+    max_chains: MaxChains = DEFAULT_MAX_CHAINS,
+    depth: AffectedDepth = None,
+    test_filter: TestFilter = None,
+    co_change: ImpactCoChange = False,
+    since: ImpactSince = None,
+    focus_depth: AffectedDepthAlias = None,
+    max_impacted: MaxImpacted = DEFAULT_MAX_IMPACTED,
 ) -> Impact | Affected:
     root = _project_dir(path)
     validate_impact_mode(mode)
+    require_alias_bound("focus_depth", focus_depth, int(AFFECTED_DEPTH.low))
+    unread = focus_depth is not None and mode != "affected"
+    refuse_unused({"focus_depth": unread}, needs="mode='affected'")
+    depth = take_alias(("depth", "focus_depth"), depth, focus_depth, None)
     require_mode_arguments(
         mode,
         {
             "max_chains": max_chains != DEFAULT_MAX_CHAINS,
+            "max_impacted": max_impacted != DEFAULT_MAX_IMPACTED,
             "co_change": co_change,
             "depth": depth is not None,
             "test_filter": test_filter is not None,
@@ -576,6 +678,8 @@ def archy_impact(
     if since is not None:
         require_since_alone(mode, files)
         return run_affected_since(root, since=since, depth=depth, test_filter=test_filter)
+    if max_impacted == 0:
+        raise ValueError("max_impacted must be negative (for all) or positive (for a limit); got 0")
     resolved = [Path(f) for f in files or []]
     if mode == "affected":
         return run_affected(
@@ -584,20 +688,26 @@ def archy_impact(
             depth=depth,
             test_filter=test_filter,
         )
-    return run_impact(root, files=resolved, max_chains=max_chains, co_change=co_change)
+    result = run_impact(root, files=resolved, max_chains=max_chains, co_change=co_change)
+    return result.shortened(max_impacted)
 
 
 def archy_graph(
-    path: str,
-    response_format: str = "summary",
-    focus: list[str] | None = None,
-    depth: int = 2,
-    direction: str = "both",
-    internal_only: bool = True,
-    max_nodes: int = 500,
-    top_n: int = 20,
-    include_names: bool = False,
+    path: ProjectPath,
+    response_format: ResponseFormat = "summary",
+    focus: Focus = None,
+    depth: Depth = 2,
+    direction: Direction = "both",
+    internal_only: GraphInternalOnly = True,
+    max_nodes: MaxNodes = 500,
+    top_n: TopN = 20,
+    include_names: IncludeNames = False,
+    focus_depth: FocusDepthAlias = None,
 ) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
+    require_alias_bound("focus_depth", focus_depth, int(FOCUS_DEPTH.low))
+    unread = focus_depth not in (None, 2) and not focus
+    refuse_unused({"focus_depth": unread}, needs="focus=[...]")
+    depth = take_alias(("depth", "focus_depth"), depth, focus_depth, 2)
     return run_graph(
         _project_dir(path),
         response_format=response_format,
@@ -611,26 +721,44 @@ def archy_graph(
     )
 
 
+def _one_focus(focus: str | list[str] | None) -> str | None:
+    """`focus`, also taken as the one-item list `archy_graph` takes (#1966)."""
+    if not isinstance(focus, list):
+        return focus
+    if len(focus) != 1:
+        raise ValueError(f"focus takes one module here; got {len(focus)}")
+    return focus[0]
+
+
 def archy_dsm(
-    path: str,
-    response_format: str = "summary",
-    group_by: str = "community",
-    weight: str = "imports",
-    focus: str | None = None,
-    focus_depth: int = 1,
-    package: str | None = None,
-    baseline_path: str | None = None,
+    path: ProjectPath,
+    response_format: ResponseFormat = "summary",
+    group_by: Grouping = "community",
+    weight: CellWeight = "imports",
+    focus: DsmFocus = None,
+    focus_depth: FocusDepth = 1,
+    package: Package = None,
+    baseline_path: DsmBaseline = None,
+    baseline: BaselinePathAlias = None,
+    depth: DepthAlias = None,
 ) -> DSMSummary | DSM | DSMDiff | DSMTooLargePayload | DSMErrorPayload:
     root = _project_dir(path)
+    if baseline is not None:
+        _inside_project(root, baseline, "baseline")
+    baseline_path = take_alias(("baseline_path", "baseline"), baseline_path, baseline, None)
+    require_alias_bound("depth", depth, int(FOCUS_DEPTH.low))
+    refuse_unused({"depth": depth not in (None, 1) and focus is None}, needs="focus=<module>")
+    focus_depth = take_alias(("focus_depth", "depth"), focus_depth, depth, 1)
     if baseline_path is not None:
         _inside_project(root, baseline_path, "baseline_path")
-    return run_dsm(
+    report = run_dsm(
         root,
         response_format=response_format,
         group_by=group_by,
         weight=weight,
-        focus=focus,
+        focus=_one_focus(focus),
         focus_depth=focus_depth,
         package=package,
         baseline_path=baseline_path,
     )
+    return report.shortened() if isinstance(report, DSMSummary) else report

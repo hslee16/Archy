@@ -167,7 +167,8 @@ def _violation(v: Violation, level: str, tail: str, anchor: _Anchor) -> Annotati
         title="archy layer violation",
         message=(
             f"{v.source} imports {v.target}, which breaks "
-            f"{v.rule.from_layer} -> {v.rule.to_layer}{_because(v.rule.reason)}{tail}"
+            f"{v.rule.from_layer} -> {v.rule.to_layer}{_because(v.rule.reason)}"
+            f"{v.type_only_note()}{tail}"
         ),
         path=anchor.path_of(v.path),
         line=v.lines[0] if v.path and v.lines else None,

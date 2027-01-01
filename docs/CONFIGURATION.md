@@ -109,6 +109,19 @@ forbid:
 
 **Layers that name a third-party package.** `orm: {modules: ["sqlalchemy.**"]}` is a real layer: `forbid: [{from: domain, to: orm}]` fires on a direct import, the layer counts toward `layers present` and `min_layers_present`, and `archy contracts` evaluates it. Edges into such a layer are reported as a separate "internal-to-external" count (`external_edges_governed` in the JSON and MCP coverage), apart from the internal edge ratio. Only the top-level name exists in the graph, because every external import collapses to its package, so write `sqlalchemy.**` or `sqlalchemy`; a deeper pattern such as `sqlalchemy.orm.**` (in a layer or a `required:` rule) can never match and is refused with that suggestion. An external layer can be the target of a forbid rule but not its source: `archy check` refuses a source layer that matches only external packages, and `archy contracts` refuses one that names an external package.
 
+**Every third-party package (`external: true`).** A list of packages is complete only on the day it is written. To say "the domain imports nothing outside this project and the standard library", declare the open set:
+
+```yaml
+layers:
+  domain: {modules: ["app.domain.**"]}
+  allowed: {modules: ["typing_extensions"]}   # named elsewhere, so not in third_party
+  third_party: {external: true}
+forbid:
+  - {from: domain, to: third_party, reason: domain code is framework-free}
+```
+
+The layer holds every imported top-level name that is neither the project's own, in the standard library of the Python running archy, nor claimed by another layer. Only one layer may be open, and it cannot be the `from` side of a rule. `archy contracts` checks the rule transitively.\n\nWhat archy cannot resolve to the project counts as third-party: an `exclude`d directory, a script imported through `sys.path`, an unresolved namespace package. Claim such a name in another layer to allow it. Only a pattern that starts with a package name claims one; a `**.` pattern is about your own modules. `diff --strict` reports a pattern that newly takes a package out of the open layer. Replacing an explicit list with `external: true` reads as narrowing the old patterns, so regenerate the baseline when you switch.
+
 **Required reach (`required:`).** The inverse of `forbid:`. A forbid rule catches an edge that should not exist; a required rule catches one that should exist and does not, which forbidding cannot express:
 
 ```yaml
@@ -278,6 +291,14 @@ The numbers above are archy's own, and they are not flattering. They are printed
 
 archy enforces its own architecture this way; see [`archy.yaml`](../archy.yaml) at the repo root and the `archy check .` step in `.github/workflows/ci.yml`.
 
+**Imports under `if TYPE_CHECKING:` and `forbid`.** A `forbid` rule counts an import that only a type checker runs, and the report marks it `(TYPE_CHECKING only)` (`type_checking_only: true` in JSON and `archy_check`). To leave those out, set the key below. It applies to `forbid` and to the contracts derived from it, and to nothing else; `exclude_type_checking_imports` still means cycles only.
+
+```yaml
+forbid_exclude_type_checking_imports: true   # default: false
+```
+
+With it on, `archy check` says how many violations it left out (`type_checking_violations_excluded`). An edge that a runtime import also supports is still refused.
+
 **Stability check (`sdp:`).** Optionally enable Robert Martin's Stable Dependencies Principle: a module should not import one that is *less stable* than itself. Stability is `I = Ce / (Ce + Ca)` where `Ce` is outgoing internal imports and `Ca` is incoming, so `I = 0` means "depended on, depends on nothing" (most stable) and `I = 1` means "depends on lots, nothing depends on this" (least stable).
 
 ```yaml
@@ -312,6 +333,8 @@ A contract whose options import-linter rejects (a missing `source_modules`, a ma
 **A kept contract is not automatically protection.** A contract whose module expressions match nothing in the graph holds no matter what the code does, so `all_kept` calls it kept while nothing was ever checked. `archy contracts` exits non-zero on `verified` (evaluated *and* held), not on `all_kept`, and `archy check --contracts` reports `transitive_checked: false` for the same reason: a rule that could not have failed was not evaluated. The text output marks such a contract `??` rather than `OK` and names the expressions that matched no module; `--format json` adds top-level `verified` and `unverifiable` alongside `kept`/`broken`, and per-contract `matched_nothing` and `unmatched_expressions`. A config that is present but defines no contract (an `.importlinter` with no contract sections, an `archy.yaml` with no `forbid:` rules) is not verified either: `verified` is false, `unverified_reason` names the config, and `archy contracts` exits non-zero. A `.importlinter` `type = layers` contract needs no such flag: import-linter itself refuses to run when a required layer's module is absent, which archy reports as a config error, and an optional layer (written `(name)`) is absent by design.
 
 **Directories the engine does not read.** import-linter's engine (grimp) skips a directory with no `__init__.py` once it is inside a regular package, so a path through it is invisible and the contract is reported as kept. `archy contracts` and `check --contracts` list those directories (`unscanned_dirs` in JSON and the MCP payload; one `# N directory not visible to the contracts engine` line in text). It is a note on the verdict and does not change `verified` or the exit code, since a stray scripts or fixtures directory would otherwise fail every existing gate. Add the `__init__.py` to bring the modules under the contract.
+
+**Literal dynamic imports.** grimp does not record `importlib.import_module("a.b")` or `__import__("a.b")`, while archy's graph does. Each contract that is kept is therefore checked a second time with those edges added, and is reported broken when a forbidden path runs through one, with a warning saying so. Only a literal name archy itself resolves is added: under an `__init__.py` above the root package it knows the module by a longer name and the hop is missed. If archy cannot scan the tree, each kept contract says the literal imports were not checked and `verified` is `false`. To allow one, name it in `ignore_imports` and set `unmatched_ignore_imports_alerting = warn`: on its default import-linter rejects an entry it cannot match on its own graph.
 
 **Config resolution.** `archy contracts` reads, in order:
 

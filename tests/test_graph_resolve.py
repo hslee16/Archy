@@ -231,10 +231,10 @@ def test_wildcard_reexport_does_not_crash(tmp_path: Path, pkg: Path):
     (pkg / "impl.py").write_text("class Foo: ...\n")
     (pkg / "consumer.py").write_text("from pkg import Foo\n")
     g = build_graph(tmp_path)
-    # Wildcards are unresolvable statically; the consumer falls back to `pkg`,
-    # the package's own re-export from .impl still creates an edge to pkg.impl.
+    # The star's names are read from `impl`, so the consumer reaches the definer
+    # (#1936); the package keeps its own edge.
     assert g.has_edge("pkg", "pkg.impl")
-    assert g.has_edge("pkg.consumer", "pkg")
+    assert g.has_edge("pkg.consumer", "pkg.impl")
 
 
 def test_reexport_chain_two_hops(tmp_path: Path, pkg: Path):

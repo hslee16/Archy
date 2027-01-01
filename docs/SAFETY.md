@@ -61,7 +61,8 @@ Before it reads an existing parse cache, archy also runs
 Running the command matrix records every subprocess call: each is
 `git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=...`, `blame -w -p -- <file>`,
 `diff --name-status -z -M <ref> --`, `ls-files [--cached] --others [--ignored --directory] --exclude-standard -z`,
-`ls-files -v -z`, `ls-tree`, `show`, `config` (names of filters and hooks only) or `archive --format=tar <ref>`,
+`ls-files -v -z`, `ls-files --stage -z`,
+`rev-parse --git-common-dir`, `ls-tree`, `show`, `config` (names of filters and hooks only) or `archive --format=tar <ref>`,
 with the arguments the test allows for each, after the global settings that stop git running a
 program the repository names (`-c core.fsmonitor=false` among them). All nine
 subcommands are actually exercised. `ls-files -v` only adds the skip-worktree tag, so
@@ -168,6 +169,9 @@ install follows your own links, as a dotfile manager needs.
 An `archy` server entry that differs from the one archy writes is yours: install
 leaves it as it is and says so (`--force` replaces it), and uninstall leaves it
 in place; the same holds for an edited Continue `archy.yaml`.
+`archy install` does not pre-approve `archy_snapshot`, the one tool that is not
+annotated read-only, and a reinstall takes back the rule an older install added
+(`test_a_reinstall_takes_back_a_snapshot_rule_archy_added`).
 `.claude/archy-permissions.json` records the allow rules install added, so
 uninstall removes only those and then deletes the record. A record that is a
 link, or not a record, is never written or deleted.

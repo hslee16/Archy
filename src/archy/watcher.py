@@ -25,6 +25,8 @@ Concurrency: one connection guarded by one lock. Both the tool-call thread
 (`build_graph` / `sync_now`) and the debounce thread acquire the same lock, so
 SQLite is only ever touched by one thread at a time (hence
 `check_same_thread=False` is safe).
+The debounce timer has a lock of its own, never held during a sync, so a file
+event does not wait on a tool call.
 
 archy:owns        IndexManager
 """
@@ -35,8 +37,8 @@ import contextlib
 import hashlib
 import pickle
 import threading
+import time
 from collections.abc import Iterable
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
@@ -44,7 +46,12 @@ import networkx as nx
 
 from archy.graph_assemble import assemble_from_inputs, assembly_inputs
 from archy.graph_discovery import discover_with_unreadable, is_ignored_path
-from archy.graph_models import DEFAULT_IGNORED_DIRS, Module, ScanTooLargeError
+from archy.graph_models import (
+    DEFAULT_IGNORED_DIRS,
+    HARD_IGNORED_DIRS,
+    Module,
+    ScanTooLargeError,
+)
 from archy.index import SyncStats, default_db_path, open_index, sync
 from archy.parse_models import ParseResult
 
@@ -57,10 +64,6 @@ class _ObserverLike(Protocol):
     def is_alive(self) -> bool: ...
     def stop(self) -> None: ...
     def join(self, timeout: float | None = None) -> None: ...
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _parsed_digest(modules: list[Module], results: dict[str, ParseResult]) -> bytes:
@@ -112,8 +115,13 @@ class IndexManager:
         self._conn = open_index(db_path or default_db_path(root), check_same_thread=False)
         self._lock = threading.Lock()
         self._assembled: _Assembled | None = None
-        self.last_synced_at: str | None = None
+        # The debounce has its own lock: a file event must not wait on a tool call.
+        self._timer_lock = threading.Lock()
         self._timer: threading.Timer | None = None
+        self._sync_due = 0.0
+        self._stopped = False
+        # Refused by the scan on the name alone, wherever they sit.
+        self._skipped_names = HARD_IGNORED_DIRS | (self._ignored_dirs - DEFAULT_IGNORED_DIRS)
         self._observer: _ObserverLike | None = None
 
     # --- graph building (tool-call thread) -------------------------------
@@ -128,7 +136,6 @@ class IndexManager:
             max_modules=max_modules,
         )
         results, stats = sync(self._conn, modules)
-        self.last_synced_at = _now()
         return modules, results, stats, unreadable
 
     def build_graph(self, max_modules: int | None = None) -> nx.DiGraph:
@@ -177,13 +184,9 @@ class IndexManager:
                 return SyncStats()
             return stats
 
-    def cached_file_count(self) -> int:
-        with self._lock:
-            row = self._conn.execute("SELECT COUNT(*) FROM files").fetchone()
-            return int(row[0])
-
     @property
     def watching(self) -> bool:
+        """Whether the observer runs. No product reader: tests pin eviction with it."""
         observer = self._observer
         return observer is not None and observer.is_alive()
 
@@ -228,7 +231,7 @@ class IndexManager:
         if dest:
             candidates.append(dest)
         if any(self._is_watched_py(Path(p)) for p in candidates if p):
-            self._reset_timer()
+            self._note_event()
 
     def _is_watched_py(self, path: Path) -> bool:
         """A Python source file the scan would also read.
@@ -239,19 +242,45 @@ class IndexManager:
         """
         if path.suffix != ".py":
             return False
+        if self._under_skipped_name(path):
+            return False
         return not is_ignored_path(
             path, self._ignored_dirs, self.root, extra_roots=self._extra_roots
         )
 
-    def _reset_timer(self) -> None:
-        with self._lock:
-            if self._timer is not None:
-                self._timer.cancel()
-            self._timer = threading.Timer(DEBOUNCE_SECONDS, self._debounced_fire)
-            self._timer.daemon = True
-            self._timer.start()
+    def _under_skipped_name(self, path: Path) -> bool:
+        """Answers for a `.venv` full of events without reading the disk.
+
+        Goes by the path as written, so a link there to a scanned file is refused
+        here though not by the scan; the target's own event still arrives.
+        """
+        if not path.is_relative_to(self.root):
+            return False
+        return not self._skipped_names.isdisjoint(path.relative_to(self.root).parts[:-1])
+
+    def _note_event(self) -> None:
+        """Push the sync back; one timer thread serves a whole burst."""
+        with self._timer_lock:
+            self._sync_due = time.monotonic() + DEBOUNCE_SECONDS
+            if self._timer is None and not self._stopped:
+                self._arm(DEBOUNCE_SECONDS)
+
+    def _arm(self, delay: float) -> None:
+        """Start the timer. The caller holds `_timer_lock`."""
+        timer = threading.Timer(delay, self._debounced_fire)
+        timer.daemon = True
+        timer.start()
+        self._timer = timer
 
     def _debounced_fire(self) -> None:
+        with self._timer_lock:
+            self._timer = None
+            if self._stopped:
+                return
+            remaining = self._sync_due - time.monotonic()
+            if remaining > 0:
+                self._arm(remaining)
+                return
         # The watcher must never crash the server; a failed background sync is
         # corrected by the next on-demand build.
         with contextlib.suppress(Exception):
@@ -263,8 +292,10 @@ class IndexManager:
             observer.stop()
             observer.join(timeout=2)
             self._observer = None
-        with self._lock:
+        with self._timer_lock:
+            self._stopped = True
             if self._timer is not None:
                 self._timer.cancel()
                 self._timer = None
+        with self._lock:
             self._conn.close()

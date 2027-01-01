@@ -21,7 +21,7 @@ from tests.git_helpers import git, init_git_repo
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import equivalence as eq  # ty: ignore[unresolved-import]  (added to sys.path above)
+import equivalence as eq  # ty: ignore[import-not-found]  (added to sys.path above)
 
 REPO = Path(__file__).resolve().parent.parent
 

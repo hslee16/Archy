@@ -30,8 +30,11 @@ _BUDGET = {"summary": 0.0, "full": 0.15, "full_external": 0.15, "focused": 0.15}
 
 def _size(root: Path, response_format: str, **options) -> int:
     arguments = {"focus": None, "depth": 2, "direction": "both", "internal_only": True} | options
+    # Only the dump reads `max_nodes`; anywhere else it has to stay at 500 (#1964).
+    dump = response_format == "full" and not arguments["focus"]
+    max_nodes = 10**9 if dump else 500
     payload = run_graph(
-        root, response_format=response_format, max_nodes=10**9, top_n=20, **arguments
+        root, response_format=response_format, max_nodes=max_nodes, top_n=20, **arguments
     )
     return len(payload.model_dump_json().encode())
 

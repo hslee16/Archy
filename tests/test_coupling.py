@@ -554,7 +554,7 @@ def test_coupling_pair_is_frozen_model():
         count_b=6,
     )
     with pytest.raises(ValidationError):
-        p.support = 4
+        p.support = 4  # ty: ignore[invalid-assignment]
 
 
 # --------------------------------------------------------------------------- #

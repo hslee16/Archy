@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from archy.argument_bounds import MEMBERS, MIN_NODES, MIN_RISK, TOP_N
 from archy.duplicates import (
     DEFAULT_MIN_SIZE,
     DuplicateGroup,
@@ -23,7 +24,22 @@ from archy.gitlog import (
     resolve_repo_root,
     since_window_empty,
 )
+from archy.graph_assemble import unparsed_files
+from archy.graph_discovery import discover_with_unreadable
 from archy.hotspots import compute_function_hotspots
+from archy.mcp_params import (
+    CloneCoChange,
+    FunctionFile,
+    Lens,
+    Members,
+    MinNodes,
+    MinRisk,
+    NearMiss,
+    ProjectPath,
+    RefactorSince,
+    ResponseFormat,
+    TopN,
+)
 from archy.mcp_payloads import (
     DuplicateGroupSummary,
     DuplicatesPayload,
@@ -32,9 +48,11 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_runs_core import (
     _load_graph,
+    _module_files,
     _parse_project,
     _validate_refactor_lens,
     _validate_response_format,
+    refuse_unused,
 )
 from archy.mcp_tools_common import _project_dir
 from archy.refactor import DEFAULT_MIN_RISK, compute_refactor_priorities
@@ -53,6 +71,7 @@ from archy.refactor_notes import (
     function_hotspots_since_refusal,
     with_shallow_note,
 )
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
     graph_kwargs,
     resolve_max_modules,
@@ -115,6 +134,8 @@ def run_duplicates(
     return DuplicatesPayload(
         min_nodes=min_nodes,
         modules_scanned=len(modules),
+        unparsed_files=unparsed_files(modules, results, path.resolve()),
+        unreadable_dirs=discover_with_unreadable(path, **graph_kwargs(path))[1],
         total=len(dups),
         exact_total=sum(1 for g in dups if g.exact),
         variant_total=len(variants),
@@ -144,12 +165,9 @@ def _validate_duplicates_args(
     response_format: str, min_nodes: int, top_n: int, members: int
 ) -> None:
     _validate_response_format(response_format)
-    if min_nodes < 1:
-        raise ValueError(f"min_nodes must be >= 1; got {min_nodes}")
-    if top_n < 1:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
-    if members < 2:
-        raise ValueError(f"members must be >= 2; got {members}")
+    MIN_NODES.require("min_nodes", min_nodes)
+    TOP_N.require("top_n", top_n)
+    MEMBERS.require("members", members)
 
 
 def _duplicates_note(
@@ -173,18 +191,15 @@ def _duplicates_note(
 
 def _validate_refactor_bounds(lens: str, top_n: int, min_risk: float) -> None:
     _validate_refactor_lens(lens)
-    if top_n <= 0:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
-    if not 0.0 <= min_risk <= 1.0:
-        raise ValueError(f"min_risk must be in [0, 1]; got {min_risk}")
+    TOP_N.require("top_n", top_n)
+    MIN_RISK.require("min_risk", min_risk)
 
 
 def run_function_hotspots(
     path: Path, function_file: str, *, top_n: int, since: str | None, min_risk: float
 ) -> WhatToRefactorPayload:
     """The per-function ranking of one file (#902), in the what-to-refactor-next payload."""
-    if top_n <= 0:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    TOP_N.require("top_n", top_n)
     if since is not None:
         raise ValueError(function_hotspots_since_refusal("since"))
     rows = compute_function_hotspots(path, function_file)
@@ -275,6 +290,8 @@ def run_what_to_refactor_next(
         min_risk=min_risk,
         git_available=git_available,
         modules_scanned=graph.number_of_nodes(),
+        unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         total=len(rows),
         shown=len(entries),
         priorities=entries,
@@ -284,16 +301,23 @@ def run_what_to_refactor_next(
 
 
 def archy_what_to_refactor_next(
-    path: str,
-    lens: str = "fused",
-    top_n: int = 10,
-    since: str | None = None,
-    min_risk: float = DEFAULT_MIN_RISK,
-    function_file: str | None = None,
+    path: ProjectPath,
+    lens: Lens = "fused",
+    top_n: TopN = 10,
+    since: RefactorSince = None,
+    min_risk: MinRisk = DEFAULT_MIN_RISK,
+    function_file: FunctionFile = None,
 ) -> WhatToRefactorPayload:
     if function_file is not None:
+        moved = {"lens": lens != "fused", "min_risk": min_risk != DEFAULT_MIN_RISK}
+        refuse_unused(moved, needs="the module ranking, so leave function_file out")
+        root = _project_dir(path)
         return run_function_hotspots(
-            _project_dir(path), function_file, top_n=top_n, since=since, min_risk=min_risk
+            root,
+            _module_files(root, [function_file])[0],
+            top_n=top_n,
+            since=since,
+            min_risk=min_risk,
         )
     return run_what_to_refactor_next(
         _project_dir(path), lens=lens, top_n=top_n, since=since, min_risk=min_risk
@@ -301,13 +325,13 @@ def archy_what_to_refactor_next(
 
 
 def archy_duplicates(
-    path: str,
-    response_format: str = "summary",
-    min_nodes: int = DEFAULT_MIN_SIZE,
-    top_n: int = 20,
-    members: int = 2,
-    co_change: bool = True,
-    near_miss: bool = False,
+    path: ProjectPath,
+    response_format: ResponseFormat = "summary",
+    min_nodes: MinNodes = DEFAULT_MIN_SIZE,
+    top_n: TopN = 20,
+    members: Members = 2,
+    co_change: CloneCoChange = True,
+    near_miss: NearMiss = False,
 ) -> DuplicatesPayload:
     return run_duplicates(
         _project_dir(path),

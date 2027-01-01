@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict
 from archy.affected import Affected, find_affected
 from archy.affected_since import changed_since, trust_git_deletions
 from archy.affected_workspace import with_workspace_members
+from archy.argument_bounds import AFFECTED_DEPTH, FOCUS_DEPTH, GROUPINGS, LAST_N, MAX_NODES, WEIGHTS
 from archy.cli_app import (
     Refusal,
     _load_graph,
@@ -28,6 +29,7 @@ from archy.cli_app import (
     main,
     path_argument,
 )
+from archy.cli_render_common import _unreadable_note
 from archy.cli_render_graph import (
     _affected_to_dict,
     _affected_to_text,
@@ -46,6 +48,7 @@ from archy.impact import DEFAULT_MAX_CHAINS, find_impact
 from archy.render import DEFAULT_MAX_NODES as RENDER_MAX_NODES
 from archy.render import render_dsm_html, render_trend_html
 from archy.run_all import RunAllRule, refuse_outside_unless_run_all
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import resolve_run_all
 
 
@@ -62,11 +65,12 @@ def graph(path: Path, fmt: str, internal_only: bool) -> None:
     g = _load_graph(path, internal_only=internal_only)
 
     if fmt == "json":
-        click.echo(json.dumps(graph_to_dict(g), indent=2, sort_keys=True))
+        dumped = graph_to_dict(g) | {"unreadable_dirs": list(scan_caveats(g).unreadable_dirs)}
+        click.echo(json.dumps(dumped, indent=2, sort_keys=True))
     elif fmt == "dot":
         click.echo(_graph_to_dot(g))
     else:
-        click.echo(_graph_to_text(g))
+        click.echo(_graph_to_text(g) + _unreadable_note(scan_caveats(g).unreadable_dirs))
 
 
 @main.command()
@@ -205,7 +209,8 @@ def affected(
     _refuse_files_outside_or_exit(path, list(files), resolve_run_all(path))
 
     g = _load_graph(path, internal_only=True)
-    resolved = resolve_changed_paths(path, file_list)
+    # `--since` names come from git already joined to PATH; only typed ones are resolved.
+    resolved = file_list if since is not None else resolve_changed_paths(path, file_list)
     scope = _AffectedScope(depth=depth, test_filter=test_filter)
     result = trust_git_deletions(_find_affected_or_exit(g, resolved, path, scope), removed)
     result = with_workspace_members(result, g, path)
@@ -363,7 +368,7 @@ def _git_unescape(m: re.Match[bytes]) -> bytes:
 def _require_depth_bound(depth: int | None) -> None:
     """Refuse an out-of-range --depth; None is the unbounded default."""
     if depth is not None:
-        _require(depth >= 1, "depth", ">= 1", depth)
+        _require(AFFECTED_DEPTH, "depth", depth)
 
 
 def _dsm_options(
@@ -378,13 +383,13 @@ def _dsm_options(
         click.option(
             "--group",
             "group_by",
-            type=click.Choice(["community", "layer", "topological"]),
+            type=click.Choice(GROUPINGS),
             default="community",
             help=helps["group"],
         ),
         click.option(
             "--weight",
-            type=click.Choice(["imports", "calls"]),
+            type=click.Choice(WEIGHTS),
             default="imports",
             help=helps["weight"],
         ),
@@ -480,7 +485,7 @@ def dsm(
         # The renderer returns guidance instead of a matrix above the ASCII limit.
         if len(current.ordering) > max_nodes:
             raise Refusal(rendered.rstrip("\n"))
-        click.echo(rendered)
+        click.echo(rendered + _unreadable_note(current.unreadable_dirs))
 
 
 def _dsm_diff_output(diff_path: Path, current, fmt: str) -> str:
@@ -498,7 +503,7 @@ def _dsm_diff_output(diff_path: Path, current, fmt: str) -> str:
     diff = diff_dsm(before, current)
     if fmt == "json":
         return json.dumps(diff.model_dump(), indent=2, sort_keys=True)
-    return render_diff_text(diff, current, before)
+    return render_diff_text(diff, current, before) + _unreadable_note(diff.unreadable_dirs)
 
 
 @main.command()
@@ -576,7 +581,7 @@ def render(
 
 def _trend_html(path: Path, last_n: int) -> str:
     """The trend view over `.archy/history.jsonl`."""
-    _require(last_n >= 1, "last", ">= 1", last_n)
+    _require(LAST_N, "last", last_n)
     rows, skipped = read_history_with_skipped(path / ".archy" / "history.jsonl")
     return render_trend_html(rows, last_n=last_n, skipped=skipped)
 
@@ -605,8 +610,8 @@ def _write_html(out_path: Path, html: str) -> None:
 
 def _require_dsm_bounds(focus_depth: int, max_nodes: int) -> None:
     """Refuse out-of-range --focus-depth/--max-nodes before the graph is loaded."""
-    _require(focus_depth >= 0, "focus-depth", ">= 0", focus_depth)
-    _require(max_nodes >= 1, "max-nodes", ">= 1", max_nodes)
+    _require(FOCUS_DEPTH, "focus-depth", focus_depth)
+    _require(MAX_NODES, "max-nodes", max_nodes)
 
 
 class _DsmQuery(BaseModel):

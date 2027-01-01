@@ -16,8 +16,8 @@ from tests.git_helpers import git, init_git_repo
 # cannot shadow stdlib/installed imports, mirroring tests/test_supervise.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import index_replay  # ty: ignore[unresolved-import]  (added to sys.path above)
-from _supervise import Ledger  # ty: ignore[unresolved-import]
+import index_replay  # ty: ignore[import-not-found]  (added to sys.path above)
+from _supervise import Ledger  # ty: ignore[import-not-found]
 
 
 def _write(root: Path, rel: str, body: str) -> None:

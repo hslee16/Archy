@@ -10,10 +10,16 @@ from pathlib import Path
 
 import click
 
-from archy.cli_app import Refusal, format_option, main, path_argument
+from archy.argument_bounds import TOP_N
+from archy.cli_app import Refusal, _require, format_option, main, path_argument
 from archy.cli_render_health import _health_to_dict, _health_to_text
-from archy.health import compute_health
+from archy.health import compute_health, worst
 from archy.scan_config import health_kwargs
+
+
+def _require_top(top_n: int | None) -> None:
+    if top_n is not None:
+        _require(TOP_N, "top", top_n)
 
 
 @main.command()
@@ -49,6 +55,13 @@ from archy.scan_config import health_kwargs
         "a path given with --file is always scanned)."
     ),
 )
+@click.option(
+    "--top",
+    "top_n",
+    type=int,
+    default=None,
+    help="List only the worst N findings, suppressions and files; totals count all.",
+)
 @format_option()
 def health(
     path: Path,
@@ -56,6 +69,7 @@ def health(
     since: str | None,
     churn: bool,
     include_tests: bool,
+    top_n: int | None,
     fmt: str,
 ) -> None:
     """List functions and files over CodeScene-style smell thresholds, with reasons.
@@ -67,6 +81,7 @@ def health(
     count, not `archy complexity` (#1160). A `--file` that matches nothing is
     refused with the nearest names.
     """
+    _require_top(top_n)
     try:
         report = compute_health(
             path,
@@ -78,6 +93,7 @@ def health(
         )
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
+    report = report if top_n is None else worst(report, top_n)
     if fmt == "json":
         click.echo(json.dumps(_health_to_dict(report), indent=2, sort_keys=True))
     else:

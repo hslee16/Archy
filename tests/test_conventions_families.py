@@ -205,7 +205,7 @@ def test_min_family_below_two_is_rejected_by_the_callers_not_here(tmp_path: Path
 def test_report_is_frozen(tmp_path: Path):
     report = compute_conventions(_project(tmp_path, {"a.py": ""}))
     with pytest.raises(ValidationError):
-        report.root = "elsewhere"
+        report.root = "elsewhere"  # ty: ignore[invalid-assignment]
 
 
 def test_computed_fields_survive_model_dump(tmp_path: Path):

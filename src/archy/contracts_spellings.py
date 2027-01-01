@@ -8,8 +8,8 @@ share modules, which a literal does by taking in everything below it.
 That also makes a contract wider than a rule whose pattern takes in no
 submodules, which the contract says in a warning (#1586).
 
-archy:owns        Translation, annotated, derived_name, forbidden_contracts, translate,
-                  trim_descendants, with_reasons
+archy:owns        Translation, annotated, derived_name, forbidden_contracts,
+                  holds_by_absence, translate, trim_descendants, with_reasons
 """
 
 from __future__ import annotations
@@ -99,6 +99,26 @@ def annotated(
         for check in checks
     )
     return with_reasons(noted, rules)
+
+
+def holds_by_absence(
+    checks: tuple[ContractCheck, ...],
+    config: LayerConfig | None,
+    written: list[dict[str, object]],
+) -> tuple[ContractCheck, ...]:
+    """A rule against an open layer with nothing in it holds: nothing imports a
+    third-party package, so no path reaches one (#1943)."""
+    if config is None:
+        return checks
+    empty = {str(entry["name"]) for entry in written if not entry["forbidden_modules"]}
+    open_layers = {layer.name for layer in config.layers if layer.external}
+    held = {derived_name(rule) for rule in config.forbid if rule.to_layer in open_layers} & empty
+    return tuple(
+        check.model_copy(update={"matched_nothing": False})
+        if check.name in held and not check.unmatched_expressions
+        else check
+        for check in checks
+    )
 
 
 def with_reasons(

@@ -13,7 +13,7 @@ from pathlib import Path
 # installed imports, mirroring tests/test_q1b_run.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import code_health as ch  # ty: ignore[unresolved-import]  (added to sys.path above)
+import code_health as ch  # ty: ignore[import-not-found]  (added to sys.path above)
 
 
 def test_weighted_mean_is_dominated_by_the_big_file():
