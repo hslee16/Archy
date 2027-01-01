@@ -108,8 +108,7 @@ def _try_parse(source: str) -> ast.Module | None:
         return None
 
 
-def _public_top_level(source: str) -> tuple[str, ...]:
-    tree = _try_parse(source)
+def _public_top_level(tree: ast.Module | None) -> tuple[str, ...]:
     if tree is None:
         return ()
     out = [
@@ -213,10 +212,11 @@ def compute_headers(
         source = _read_for_census(path)
         if source is None:
             continue  # the caller names it; a header cannot be derived unread
+        tree = _try_parse(source)
         header = ModuleHeader(
             module=module,
             path=str(path.relative_to(root)) if path.is_relative_to(root) else str(path),
-            owns=_public_top_level(source),
+            owns=_public_top_level(tree),
             mirrored_by=mirrors.get(module, ()),
             gates=gates.get(module, ()),
         )
@@ -224,7 +224,7 @@ def compute_headers(
         # derived for it any more, so the block is stale, and dropping it here let
         # `--check` pass a block naming a module that no longer exists (#1138).
         # `render_header` gives "" for it, which `--write` takes as "remove".
-        if not header.is_empty() or existing_block(source) is not None:
+        if not header.is_empty() or _block_in(tree) is not None:
             headers.append(header)
     return tuple(headers)
 
@@ -299,7 +299,11 @@ def existing_block(source: str) -> str | None:
     line filter for the marker missed it and `--check` called a file stale
     immediately after writing it.
     """
-    tree = _try_parse(source)
+    return _block_in(_try_parse(source))
+
+
+def _block_in(tree: ast.Module | None) -> str | None:
+    """`existing_block` of an already parsed module."""
     if tree is None:
         return None
     doc = ast.get_docstring(tree, clean=False)

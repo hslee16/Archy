@@ -64,9 +64,14 @@ def header_is_current(source: SourceFile, block: str) -> bool:
     """Whether writing `block` would leave the file as it is, byte for byte (#1610).
 
     Raises ValueError, as `rewritten` does, when the block is wrong in a way no
-    safe rewrite can put right.
+    safe rewrite can put right. A stale file is not also proved safe to rewrite:
+    only a write needs that, and it is the costly part (#1984).
     """
-    return rewritten(source, block) is None
+    replacement = _replacement(source, block)
+    if replacement is None:
+        return True
+    _require_block(replacement[0], block)
+    return False
 
 
 def rewritten(source: SourceFile, block: str) -> bytes | None:
@@ -74,6 +79,20 @@ def rewritten(source: SourceFile, block: str) -> bytes | None:
 
     Raises ValueError rather than return bytes that change the module's code.
     """
+    replacement = _replacement(source, block)
+    if replacement is None:
+        return None
+    updated, data = replacement
+    # One guard for every way the splice could go wrong: whatever the block
+    # holds, nothing but the docstring may differ.
+    if _code(data) != _code(source.raw):
+        raise ValueError("rewriting the header would change the module's code")
+    _require_block(updated, block)
+    return data
+
+
+def _replacement(source: SourceFile, block: str) -> tuple[str, bytes] | None:
+    """The new text and bytes, or None when the file already says this."""
     updated = apply_header(source.text, block)
     if updated == source.text:
         _require_block(updated, block)
@@ -84,12 +103,7 @@ def rewritten(source: SourceFile, block: str) -> bytes | None:
         data = updated.replace("\n", newline).encode(source.encoding)
     except UnicodeEncodeError as exc:
         raise ValueError(f"header does not fit the file's {source.encoding} encoding") from exc
-    # One guard for every way the splice could go wrong: whatever the block
-    # holds, nothing but the docstring may differ.
-    if _code(data) != _code(source.raw):
-        raise ValueError("rewriting the header would change the module's code")
-    _require_block(updated, block)
-    return data
+    return updated, data
 
 
 def _require_block(updated: str, block: str) -> None:

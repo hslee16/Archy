@@ -40,11 +40,11 @@ from archy.cli_render_conventions import (
     _conventions_to_text,
     _module_view_to_text,
 )
-from archy.conventions import compute_conventions, compute_module_view
+from archy.conventions import compute_conventions, compute_module_view, conventions_of
 from archy.conventions_models import ConventionsReport
 from archy.graph import build_graph
-from archy.graph_discovery import discover_modules
-from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError
+from archy.graph_discovery import discover_with_unreadable
+from archy.graph_models import DEFAULT_IGNORED_DIRS, DEFAULT_MAX_MODULES, LayerConfigError, Module
 from archy.header_files import (
     SourceFile,
     header_is_current,
@@ -163,11 +163,10 @@ def conventions(
     if module is not None:
         _echo_module_view(path, module, include_tests=include_tests, fmt=fmt)
         return
-    report = _census_or_exit(path, min_family=min_family, include_tests=include_tests)
+    report, modules = _census_or_exit(path, min_family=min_family, include_tests=include_tests)
     if emit_headers:
-        _emit_headers(
-            report, path, write=write, check=check_headers, fmt=fmt, include_tests=include_tests
-        )
+        headers = compute_headers(report, path, modules, include_tests=include_tests)
+        _emit_headers(report, path, headers, write=write, check=check_headers, fmt=fmt)
         return
     if fmt == "json":
         click.echo(json.dumps(_conventions_to_dict(report, top_n=top_n), indent=2, sort_keys=True))
@@ -197,13 +196,20 @@ def _echo_module_view(path: Path, module: str, *, include_tests: bool, fmt: str)
     )
 
 
-def _census_or_exit(path: Path, *, min_family: int, include_tests: bool) -> ConventionsReport:
-    return compute_conventions(
+def _census_or_exit(
+    path: Path, *, min_family: int, include_tests: bool
+) -> tuple[ConventionsReport, list[Module]]:
+    """The census, and the modules it discovered, which the headers are derived for."""
+    scan = scan_args(path)
+    found = discover_with_unreadable(path, **scan)
+    report = conventions_of(
         path,
-        **scan_args(path),
+        found,
+        ignored_dirs=scan.get("ignored_dirs", DEFAULT_IGNORED_DIRS),
         min_family=min_family,
         include_tests=include_tests,
     )
+    return report, found[0]
 
 
 @main.command()
@@ -416,11 +422,11 @@ def _require_consistent_header_flags(emit_headers: bool, write: bool, check: boo
 def _emit_headers(
     report: ConventionsReport,
     path: Path,
+    headers: tuple[ModuleHeader, ...],
     *,
     write: bool,
     check: bool,
     fmt: str,
-    include_tests: bool,
 ) -> None:
     """Print, write or verify the derived header blocks.
 
@@ -429,7 +435,6 @@ def _emit_headers(
     investigation the check was supposed to save. It refuses a tree with no
     module to check: a wrong path in a workflow would otherwise pass for ever.
     """
-    headers = _derive_headers_or_exit(report, path, include_tests=include_tests)
     run = _header_run(report, path, headers, write=write, check=check)
     if check:
         _require_censused(run, report, path)
@@ -439,13 +444,6 @@ def _emit_headers(
         _echo_headers_text(run, write=write, check=check)
     if _headers_failed(run, check=check):
         sys.exit(1)
-
-
-def _derive_headers_or_exit(
-    report: ConventionsReport, path: Path, *, include_tests: bool
-) -> tuple[ModuleHeader, ...]:
-    modules = discover_modules(path, **scan_args(path))
-    return compute_headers(report, path, modules, include_tests=include_tests)
 
 
 def _header_run(

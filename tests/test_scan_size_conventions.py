@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from archy import graph_discovery
 from archy.cli import main
-from archy.cli_conventions import _emit_headers
 from archy.conventions import compute_conventions, compute_module_view
 from archy.graph import ScanTooLargeError
 from archy.mcp import create_server
@@ -129,15 +129,22 @@ def test_library_refuses_before_parsing(project: Path, no_census, module: str | 
             compute_module_view(project, module, max_modules=2)
 
 
-def test_header_rediscovery_refuses_before_writing(project: Path):
-    report = compute_conventions(project)
-    before = {p: p.read_bytes() for p in (project / "pkg").glob("*.py")}
-    # The group turns it into the one-line refusal; the helper only has to raise it
-    # before anything is written.
-    with pytest.raises(ScanTooLargeError) as caught:
-        _emit_headers(report, project, write=True, check=False, fmt="text", include_tests=False)
-    assert str(caught.value) == _message(project)
-    assert {p: p.read_bytes() for p in before} == before
+def test_emit_headers_discovers_the_tree_once(project: Path, monkeypatch):
+    """One list serves the census and the headers, so the size guard that passed
+    the census also covers what gets written (#1984)."""
+    walks = []
+    real = graph_discovery._discover
+
+    def counting(*args):
+        walks.append(args)
+        return real(*args)
+
+    # Every public way to discover goes through `_discover`.
+    (project / "archy.yaml").write_text("max_modules: 100\n", encoding="utf-8")
+    monkeypatch.setattr(graph_discovery, "_discover", counting)
+    result = CliRunner().invoke(main, ["conventions", str(project), "--emit-headers", "--write"])
+    assert result.exit_code == 0, result.output
+    assert len(walks) == 1
 
 
 def test_brief_coverage_refuses_if_tree_grows_after_census(project: Path, monkeypatch):
