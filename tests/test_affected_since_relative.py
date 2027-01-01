@@ -50,3 +50,22 @@ def test_a_removed_file_is_joined_to_the_path_once(
         assert list(result["deleted"]) == [named]
         assert list(result["unresolved"]) == []
         assert set(result["changed"]) == {"pkg.foo2", "pkg.use"}
+
+
+@pytest.mark.parametrize("path", ["ren", "./ren"])
+@pytest.mark.parametrize("how", ["since", "typed"])
+def test_a_hint_for_a_relative_path_joins_it_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, how: str
+):
+    root = _renamed(tmp_path)
+    # On disk, near `pkg/use.py`, and left out of the graph, so it is only hinted.
+    (root / "pkgg").mkdir()
+    (root / "pkgg" / "use.py").write_text("")
+    (root / "archy.yaml").write_text("exclude: [pkgg]\n")
+    monkeypatch.chdir(tmp_path)
+    args = ["--since", "HEAD"] if how == "since" else ["pkgg/use.py"]
+
+    run = CliRunner().invoke(main, ["affected", path, *args, "--json"])
+
+    hints = {h["ref"]: h["did_you_mean"] for h in json.loads(run.stdout)["unresolved_hints"]}
+    assert hints == {"ren/pkgg/use.py": ["ren/pkg/use.py"]}

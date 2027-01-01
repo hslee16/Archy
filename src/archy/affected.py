@@ -310,7 +310,9 @@ def _reclassify_typos(
     suggestion instead. A path with no near miss stays deleted and its output is
     unchanged.
     """
-    hints = hint_unresolved(graph, [*unresolved, *deleted], base=project_root)
+    # No `base`: each ref already holds PATH, and is read from the working directory
+    # as `_resolve_files` read it. Joining `project_root` again doubled PATH (#1952).
+    hints = hint_unresolved(graph, [*unresolved, *deleted])
     near = {h.ref for h in hints}
     typos = [d for d in deleted if d in near]
     return (
