@@ -59,7 +59,9 @@ def test_another_stored_version_is_not_compared_on_every_surface(project: Path, 
     _, structured = call_tool(create_server(), "archy_diff", {"path": str(project)})
     assert structured is not None
     smells = structured["result"]["smells"]
-    assert (smells["compared"], smells["not_compared"]) == (False, OTHER_DETECTOR)
+    # Over MCP the default snapshot is the one `archy_snapshot` writes (#1963).
+    over_mcp = OTHER_DETECTOR.replace("`archy snapshot`", "`archy_snapshot`")
+    assert (smells["compared"], smells["not_compared"]) == (False, over_mcp)
 
 
 @pytest.mark.parametrize("stored", [[], "smells", 1])
@@ -114,7 +116,11 @@ def test_a_baseline_that_cannot_be_compared_costs_no_smell_detection(
         _, structured = call_tool(create_server(), "archy_diff", args)
         assert structured is not None
         smells = structured["result"]["smells"]
-    assert (smells["compared"], smells["not_compared"]) == (False, UNCOMPARABLE[kind])
+    why, _, who = smells["not_compared"].partition("\n")
+    assert (smells["compared"], why) == (False, UNCOMPARABLE[kind])
+    # Only an MCP answer quoting a command on a committed file says whose step it is.
+    assert bool(who) == (surface == "mcp" and "`archy snapshot" in why)
+    assert not who or "a CLI step for a person" in who
 
 
 def test_the_cache_does_not_keep_the_sources_alive(tmp_path: Path):
