@@ -115,6 +115,7 @@ def assemble_from_inputs(
         reexports=_build_reexports(modules, parse_results, qualname_set),
         aliases=aliases,
     )
+    graph.graph["literal_imports"] = ()
     parse_errors = _add_import_edges(graph, modules, parse_results, resolver)
     _add_call_edges(graph, modules, parse_results, resolver)
 
@@ -268,7 +269,14 @@ def _add_literal_import_edges(
             continue
         module = resolver.module_of(target, m.qualname)
         if module is not None:
-            _add_or_extend_edge(graph, (m.qualname, module), ref, None)
+            _add_literal_edge(graph, (m.qualname, module), ref)
+
+
+def _add_literal_edge(graph: nx.DiGraph, pair: tuple[str, str], ref: ImportRef) -> None:
+    """The edge, and a note of it: `archy contracts` adds it to grimp's graph (#1939)."""
+    _add_or_extend_edge(graph, pair, ref, None)
+    if not ref.type_checking:  # never run, whatever the contracts exclude
+        graph.graph["literal_imports"] += (pair,)
 
 
 def _add_call_edges(
