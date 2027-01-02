@@ -45,7 +45,7 @@ jobs:
         run: uv sync --group dev
 
       - name: Unit + snapshot tests
-        run: uv run pytest tests/install/unit tests/install/snapshot
+        run: uv run pytest -rs tests/install/unit tests/install/snapshot
 
   cross-os:
     # Layers 3 (filesystem integration) + 4 (contract). Real os.replace, real
@@ -76,7 +76,7 @@ jobs:
         run: uv sync --group dev
 
       - name: Integration + contract tests
-        run: uv run pytest tests/install/integration tests/install/contract
+        run: uv run pytest -rs tests/install/integration tests/install/contract
 
       # They skip unless the file system composes names the way macOS does, so
       # no Linux job runs them (#1626, #2003).

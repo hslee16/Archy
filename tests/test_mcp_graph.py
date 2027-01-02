@@ -549,10 +549,10 @@ def test_graph_summary_single_node_assigns_full_pagerank_mass(tmp_path: Path):
 
 
 def test_pagerank_matches_networkx_when_available(tmp_path: Path):
-    # Numpy parity test: when numpy is present, nx.pagerank works and must
-    # match our hand-rolled implementation to within power-iteration tolerance.
-    # Gated by importorskip so the package install stays numpy-free.
-    np = pytest.importorskip("numpy")  # noqa: F841
+    # Parity test: nx.pagerank must match our hand-rolled implementation to within
+    # power-iteration tolerance. It needs scipy (which brings numpy), so it is gated
+    # by importorskip to keep the package install scientific-stack free.
+    pytest.importorskip("scipy")
     import networkx as nx
 
     from archy.mcp_runs import _pagerank

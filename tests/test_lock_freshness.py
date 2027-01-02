@@ -36,7 +36,7 @@ def test_a_scheduled_job_runs_the_whole_suite_outside_the_lock():
         "scripts/ceilings.py",
     }
     # The whole suite, on the environment just resolved: no marker, no re-sync.
-    assert runs[-1] == "uv run --no-sync pytest -q"
+    assert runs[-1] == "uv run --no-sync pytest -q -rs"
     assert "continue-on-error" not in job and "if" not in job
     assert all("continue-on-error" not in step for step in job["steps"])
     # The oldest Python archy supports, the one CI uses, and the newest released.

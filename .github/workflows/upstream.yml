@@ -68,7 +68,7 @@ jobs:
           uv sync --extra contracts
 
       - name: Run the suite
-        run: uv run --no-sync pytest -q
+        run: uv run --no-sync pytest -q -rs
 
   # The resolve above stays inside the declared ranges, and Dependabot is told
   # to leave import-linter and mcp's next major alone, so a release above a

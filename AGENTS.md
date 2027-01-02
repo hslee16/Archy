@@ -152,7 +152,7 @@ it to the locked versions:
 
 ```bash
 uv venv .venv-mcp2
-uv pip install --python .venv-mcp2/bin/python -e ".[contracts]" "mcp>=2,<3" pytest pytest-snapshot
+uv pip install --python .venv-mcp2/bin/python -e ".[contracts]" "mcp>=2,<3" pytest syrupy hegeltest
 .venv-mcp2/bin/python -c "import importlib.metadata as m; print(m.version('mcp'))"
 .venv-mcp2/bin/python -m pytest -m mcp_sdk -q
 ```

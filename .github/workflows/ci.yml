@@ -42,8 +42,20 @@ jobs:
       - name: Type check (ty)
         run: uv run ty check
 
+      # `-rs` names every skip and its reason, so a test that no job runs shows in the log (#2003).
       - name: Tests
-        run: uv run pytest
+        run: uv run pytest -rs
+
+      # nx.pagerank needs numpy and scipy, which only the `parity` group has, so this test skips
+      # in the step above. It is what catches a changed damping factor or a too-low iteration
+      # cap behind `archy_graph`'s `top_pagerank`, and a skip here fails the step.
+      - name: Tests that need scipy (PageRank parity)
+        shell: bash
+        run: |
+          uv run --group parity pytest -q -rs \
+            tests/test_mcp_graph.py::test_pagerank_matches_networkx_when_available \
+            | tee parity-tests.log
+          ! grep -q "^SKIPPED" parity-tests.log
 
       # numpy is not an archy dependency (only the optional `parity` group has it), so the
       # #587 embedding-oracle tests skip in the step above. This runs them on a fixed list of
@@ -146,7 +158,7 @@ jobs:
       # suite does not depend on the import-linter version, and running it twice
       # more cost ten runner-minutes a push (#1887).
       - name: Run the tests that reach import-linter
-        run: uv run --no-sync pytest -m import_linter -q
+        run: uv run --no-sync pytest -m import_linter -q -rs
 
   # uv.lock holds one version of every dependency, at or near the newest when it
   # was last refreshed, so a declared floor that is too low is invisible to
@@ -191,8 +203,8 @@ jobs:
       # each tool still refuses an unknown argument there.
       - name: Start the MCP server on the lowest versions
         run: |
-          uv pip install --python /tmp/lowest/bin/python pytest pytest-snapshot
-          /tmp/lowest/bin/python -m pytest tests/test_mcp_protocol.py tests/test_mcp_surface.py
+          uv pip install --python /tmp/lowest/bin/python pytest
+          /tmp/lowest/bin/python -m pytest -rs tests/test_mcp_protocol.py tests/test_mcp_surface.py
 
   # The lockfile pins ONE mcp major, so every job above proves archy works on
   # exactly the version a user installing from PyPI probably does not get. That
@@ -229,7 +241,7 @@ jobs:
           MCP_REQUIREMENT: ${{ matrix.requirement }}
         run: |
           uv venv .venv-mcp2
-          uv pip install --python .venv-mcp2/bin/python -e ".[contracts]" "$MCP_REQUIREMENT" pytest pytest-snapshot
+          uv pip install --python .venv-mcp2/bin/python -e ".[contracts]" "$MCP_REQUIREMENT" pytest syrupy hegeltest
 
       - name: Confirm the 2.x SDK is what got installed
         run: |
@@ -241,4 +253,4 @@ jobs:
           "
 
       - name: MCP suites (in-process + real stdio protocol)
-        run: .venv-mcp2/bin/python -m pytest -m mcp_sdk -q
+        run: .venv-mcp2/bin/python -m pytest -m mcp_sdk -q -rs

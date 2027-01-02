@@ -85,4 +85,4 @@ def test_the_range_legs_run_the_marker_and_names_no_files():
         line.strip() for line in workflow.splitlines() if "uv run --no-sync pytest" in line
     ]
 
-    assert command == "run: uv run --no-sync pytest -m import_linter -q"
+    assert command == "run: uv run --no-sync pytest -m import_linter -q -rs"
