@@ -8,7 +8,6 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TypeGuard
 
-from archy.conventions_collect import _ModuleFacts
 from archy.conventions_models import Gate
 from archy.conventions_namespace import _dotted
 
@@ -401,8 +400,8 @@ def _function_exits(module: str, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> 
     ]
 
 
-def _gates(facts: Iterable[_ModuleFacts]) -> tuple[tuple[Gate, ...], tuple[Gate, ...]]:
-    """`(gates, errors)`.
+def _gates(found: Iterable[Gate]) -> tuple[tuple[Gate, ...], tuple[Gate, ...]]:
+    """`(gates, errors)`, split and ordered from every function's exits.
 
     Only FUNCTION bodies are scanned, which is also what drops the
     `if __name__ == "__main__": sys.exit(main())` entry point: it is
@@ -410,10 +409,7 @@ def _gates(facts: Iterable[_ModuleFacts]) -> tuple[tuple[Gate, ...], tuple[Gate,
     verdict, so counting it as a gate would inflate every Click project by
     exactly one.
     """
-    sites = [
-        site for f in facts for fn in f.all_functions for site in _function_exits(f.qualname, fn)
-    ]
-    sites.sort(key=lambda g: (g.module, g.function, g.kind, g.control))
+    sites = sorted(found, key=lambda g: (g.module, g.function, g.kind, g.control))
     return (
         tuple(site for site in sites if site.category == "gate"),
         tuple(site for site in sites if site.category != "gate"),

@@ -155,7 +155,7 @@ def conventions_of(
     modules = kept
     facts, skipped = _collect_all(modules, root)
 
-    gates, errors = _gates(facts)
+    gates, errors = _gates(site for f in facts for site in f.exits)
     classes = ClassIndex(facts)
     rooted = _rooted_families(classes, facts, min_family)
     bases = tuple(family for family, _ in rooted)
@@ -277,7 +277,7 @@ def _collected_module_view(
     # When any module was unparsed, that completeness claim is false (#666).
     imports = sorted(resolved[module] - {module})
     fams = sorted({camel_suffix(c.name) for c in f.classes})
-    gates, errors = _gates([f])
+    gates, errors = _gates(f.exits)
     return ModuleView(
         module=module,
         status=_classify_module(
