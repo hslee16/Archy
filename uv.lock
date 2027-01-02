@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
@@ -38,7 +38,7 @@ wheels = [
 
 [[package]]
 name = "archy"
-version = "0.74.0"
+version = "0.75.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
@@ -64,7 +64,7 @@ contracts = [
 [package.dev-dependencies]
 dev = [
     { name = "grimp" },
-    { name = "hegeltest", marker = "python_full_version >= '3.11' and (platform_machine == 'arm64' or sys_platform != 'darwin')" },
+    { name = "hegeltest", marker = "(python_full_version >= '3.11' and platform_machine == 'arm64') or (python_full_version >= '3.11' and sys_platform != 'darwin')" },
     { name = "import-linter" },
     { name = "jsonschema" },
     { name = "pytest" },
@@ -102,7 +102,7 @@ provides-extras = ["contracts"]
 [package.metadata.requires-dev]
 dev = [
     { name = "grimp", specifier = ">=3.18" },
-    { name = "hegeltest", marker = "python_full_version >= '3.11' and (platform_machine == 'arm64' or sys_platform != 'darwin')", specifier = ">=0.6.1" },
+    { name = "hegeltest", marker = "(python_full_version >= '3.11' and platform_machine == 'arm64') or (python_full_version >= '3.11' and sys_platform != 'darwin')", specifier = ">=0.6.1" },
     { name = "import-linter", marker = "python_full_version < '3.11'", specifier = ">=2.11,<2.16" },
     { name = "import-linter", marker = "python_full_version >= '3.11'", specifier = ">=2.11,<2.19" },
     { name = "jsonschema", specifier = ">=4.0" },
