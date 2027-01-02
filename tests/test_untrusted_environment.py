@@ -163,3 +163,40 @@ def test_a_contracts_refusal_that_quotes_the_config_is_inert(tmp_path: Path):
     assert result.exit_code == 2
     assert "TYPE" in result.output
     assert "##[" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("tracked", "typed"),
+    [
+        ("cafe\u0301", "caf\u00e9"),
+        ("caf\u00e9", "cafe\u0301"),
+        ("\u00c9", "\u00e9"),
+        ("plain", "plain"),
+        ("a[b]*", "a[b]*"),
+    ],
+)
+def test_a_folder_the_filesystem_treats_as_the_same_one_is_the_same_one(
+    tmp_path: Path, tracked: str, typed: str
+):
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "core.precomposeunicode", "false")
+    folder = tmp_path / tracked
+    folder.mkdir()
+    if not (tmp_path / typed).is_dir():
+        pytest.skip("this filesystem keeps the two spellings apart")
+    _committed_cache(folder, tmp_path)
+
+    with pytest.raises(UnsafeStatePathError, match="tracked by git"):
+        guard_cache_file(tmp_path / typed / ".archy" / "index.db")
+
+
+def test_a_tracked_cache_of_another_folder_does_not_refuse_this_one(tmp_path: Path):
+    _git(tmp_path, "init", "-q")
+    _committed_cache(tmp_path / "other", tmp_path)
+    cache = tmp_path / "mine" / ".archy" / "index.db"
+    cache.parent.mkdir(parents=True)
+    cache.write_text("ours")
+
+    guard_cache_file(cache)
+
+    assert cache.read_text() == "ours"

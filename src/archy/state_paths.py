@@ -24,6 +24,7 @@ from __future__ import annotations
 import errno
 import json
 import math
+import os
 from pathlib import Path
 from typing import TypeVar
 
@@ -257,23 +258,47 @@ def _delete_once(path: Path, files: tuple[Path, ...]) -> None:
     _rebuilt.add(path.resolve())
 
 
-def _listed(top: Path, state: str) -> list[bytes] | None:
-    """What git tracks under `state` in the work tree at `top`, or None when it cannot say."""
-    magic = "icase" if state == STATE_DIR else "icase,literal"
+# Every `.archy` git tracks, wherever it is: a submodule of that name, or a file in it.
+_TRACKED_STATE = (f":(glob,icase)**/{STATE_DIR}", f":(glob,icase)**/{STATE_DIR}/**")
+
+
+def _listed(top: Path) -> list[bytes] | None:
+    """The `.archy` entries git tracks in the work tree at `top`, or None when it cannot say."""
     env = git_env()
     # Of another repository when a hook runs this in a submodule or beside it.
     for name in ("GIT_INDEX_FILE", "GIT_COMMON_DIR"):
         env.pop(name, None)
     try:
-        listed = run_git(top, "ls-files", "-z", "--", f":({magic}){state}", check=True, env=env)
+        listed = run_git(top, "ls-files", "-z", "--", *_TRACKED_STATE, check=True, env=env)
     except (OSError, GitFailed):
         return None
     return listed.stdout.split(b"\0")
 
 
+def _is_this_cache(top: Path, entry: str, cache: Path) -> bool:
+    """Whether the tracked `entry` is `cache`, a sidecar of it, or the folder holding it.
+
+    The filesystem says whether two folders are one. Comparing their names would
+    not: one that ignores case or how an accent is composed opens a committed
+    folder under a spelling git never listed.
+    """
+    parts = entry.split("/")
+    names = {(cache.name + suffix).casefold() for suffix in ("", *_SQLITE_SIDECARS)}
+    if parts[-1].casefold() != STATE_DIR:
+        if parts[-1].casefold() not in names:
+            return False
+        parts = parts[:-1]
+    if parts[-1:] == [] or parts[-1].casefold() != STATE_DIR:
+        return False
+    try:
+        return os.path.samefile(top.joinpath(*parts), cache.parent)
+    except OSError:
+        return False
+
+
 def _tracked_by_git(path: Path) -> bool | None:
     """Whether git tracks `path`, a SQLite sidecar of it, or `.archy` itself (a
-    submodule), under any letter case.
+    submodule).
 
     None when the project is in a repository and git could not say.
     """
@@ -284,13 +309,7 @@ def _tracked_by_git(path: Path) -> bool | None:
     top = next((d for d in (project, *project.parents) if (d / ".git").exists()), None)
     if top is None:
         return False
-    # The folders above the cache are matched in any letter case too, as a
-    # filesystem that ignores case opens it under either.
-    state = "".join(f"{part}/" for part in project.relative_to(top).parts) + STATE_DIR
-    listed = _listed(top, state)
+    listed = _listed(top)
     if listed is None:
         return None
-    cache = f"{state}/{path.name}".casefold()
-    names = (state.casefold(), cache, *(cache + suffix for suffix in _SQLITE_SIDECARS))
-    wanted = {name.encode() for name in names}
-    return any(entry.lower() in wanted for entry in listed)
+    return any(_is_this_cache(top, os.fsdecode(entry), path) for entry in listed if entry)
