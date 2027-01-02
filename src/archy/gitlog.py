@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from archy.disk_names import DiskNames, on_disk
+from archy.git_history import history_log
 from archy.gitcmd import GitFailed, TextDone, git_env, run_git_text, scratch_index
 from archy.gitnested import nested_repos
 
@@ -782,6 +783,8 @@ def _churn_log(root: Path, repo_root: Path, window: tuple[str, ...]) -> str | No
     ]
     args.extend(window)
     try:
+        if not window:
+            return history_log(repo_root, tuple(args))
         return run_git_text(repo_root, *args, check=True).stdout
     except GitFailed as exc:
         # A fresh `git init` (zero commits) is a repo, not a missing one: git

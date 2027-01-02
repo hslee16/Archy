@@ -39,6 +39,7 @@ layers:
       - "archy.disk_names"
       - "archy.entrypoints"
       - "archy.gitcmd"
+      - "archy.git_history"
       - "archy.gitlog"
       - "archy.gitnested"
       - "archy.instability"
