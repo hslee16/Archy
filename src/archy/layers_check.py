@@ -326,10 +326,12 @@ def _forbidden_edges(graph: nx.DiGraph, config: LayerConfig) -> list[Violation]:
     check_external_patterns(graph, config)
     _check_external_forbid_sources(graph, config)
     forbid_index = {(rule.from_layer, rule.to_layer): rule for rule in config.forbid}
+    # One lookup per module, not two per edge (#2335).
+    layer_of = {name: match_layer(name, config.layers) for name in graph.nodes}
     violations: list[Violation] = []
     for source, target, data in graph.edges(data=True):
-        src_layer = match_layer(source, config.layers)
-        tgt_layer = match_layer(target, config.layers)
+        src_layer = layer_of[source]
+        tgt_layer = layer_of[target]
         if src_layer is None or tgt_layer is None:
             continue
         rule = forbid_index.get((src_layer, tgt_layer))
