@@ -78,8 +78,8 @@ jobs:
       - name: Integration + contract tests
         run: uv run pytest -rs tests/install/integration tests/install/contract
 
-      # They skip unless the file system composes names the way macOS does, so
-      # no Linux job runs them (#1626, #2003).
+      # They skip unless the file system composes names or ignores letter case the
+      # way macOS does, so no Linux job runs them (#1626, #2003).
       - name: macOS file-name tests
         if: runner.os == 'macOS'
-        run: uv run pytest -rs tests/test_nfd_names.py
+        run: uv run pytest -rs tests/test_nfd_names.py tests/test_git_root_case.py
