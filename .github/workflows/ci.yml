@@ -71,11 +71,23 @@ jobs:
       - name: Derived headers are current (archy conventions --emit-headers --check)
         run: uv run archy conventions . --emit-headers --check
 
+      # ubuntu has no zsh, and without it tests/test_documented_affected_pipeline.py skips its zsh
+      # cases in every job (#2003).
+      - name: Install zsh
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+
       # The four archy gates run first: they take seconds, the suite takes minutes (#2008).
       # upstream.yml still runs the suite serially, but only weekly and on upgraded dependencies.
       # `-rs` names every skip and its reason, so a test that no job runs shows in the log (#2003).
       - name: Tests
         run: uv run pytest -n auto -rs --durations=25
+
+      # A skip here means zsh went missing again.
+      - name: Tests that need zsh (documented pipelines)
+        shell: bash
+        run: |
+          uv run pytest -q -rs tests/test_documented_affected_pipeline.py | tee zsh-tests.log
+          ! grep -q "^SKIPPED" zsh-tests.log
 
       # nx.pagerank needs numpy and scipy, which only the `parity` group has, so this test skips
       # in the step above. It is what catches a changed damping factor or a too-low iteration
