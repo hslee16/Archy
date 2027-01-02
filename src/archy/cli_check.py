@@ -49,7 +49,6 @@ from archy.contracts import (
 from archy.forbid_handoff import no_verdict
 from archy.graph import build_graph
 from archy.graph_discovery import unmatched_excludes
-from archy.graph_models import LayerConfigError
 from archy.layers_check import (
     compute_coverage,
     count_excluded_type_checking,
@@ -124,7 +123,7 @@ def check(
     tool has nested contracts under `archy_check(contracts=True)` since v0.41;
     this is the same capability on the command line, where it was missing.
     """
-    config_path, config = _check_config_for(fmt, path, config_path)
+    config_path, config = _check_config(path, config_path)
     run = _check_scan(path, config_path, config, with_contracts, contracts_config)
 
     if fmt == "json":
@@ -135,17 +134,6 @@ def check(
         _echo_check_text(run, show_unlayered=show_unlayered)
     if _check_fails(run):
         sys.exit(1)
-
-
-def _check_config_for(fmt: str, path: Path, config_path: Path | None) -> tuple[Path, LayerConfig]:
-    """`_check_config`, with a refusal made inert for the format that a runner reads."""
-    try:
-        return _check_config(path, config_path)
-    except LayerConfigError as exc:
-        if fmt != "github":
-            raise
-        # The message can quote the config, which the runner would read.
-        raise LayerConfigError(inert_text(str(exc))) from exc
 
 
 def _echo_check_github(run: _CheckRun, path: Path, *, show_unlayered: bool) -> None:
@@ -391,13 +379,13 @@ def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
         result = run_contracts(path, config_filename=config_filename)
     except (ContractsNotAvailable, ContractsConfigError) as exc:
         # Exit 2: the contracts could not be checked, which is not a finding (#1189).
-        click.echo(str(exc), err=True)
+        click.echo(inert_text(str(exc)), err=True)
         sys.exit(2)
 
     if fmt == "json":
         click.echo(json.dumps(_contracts_to_dict(result), indent=2, sort_keys=True))
     else:
-        click.echo(_contracts_to_text(result))
+        click.echo(inert_text(_contracts_to_text(result)))
     # `verified`, not `all_kept`: exiting 0 on a contract that could not have
     # failed is what let a forbidden transitive path ship green (#435).
     sys.exit(0 if result.verified else 1)
@@ -435,10 +423,10 @@ def _run_check_contracts(
         )
         return ContractsOutcome(result=result)
     except ContractsNotAvailable as exc:
-        click.echo(f"# --contracts unavailable: {exc}", err=True)
+        click.echo(inert_text(f"# --contracts unavailable: {exc}"), err=True)
         return ContractsOutcome(available=False, error=str(exc))
     except ContractsConfigError as exc:
-        click.echo(f"# --contracts unavailable: {exc}", err=True)
+        click.echo(inert_text(f"# --contracts unavailable: {exc}"), err=True)
         return ContractsOutcome(available=True, error=str(exc))
 
 

@@ -5,12 +5,14 @@ trusted: a link there would send a write somewhere else, and a parse cache that
 came with the checkout would be read back as archy's own work.
 
 archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
-                  guard_state_dir, guard_state_file, guard_state_output,
+                  guard_state_dir, guard_state_file, guard_state_output, inert_text,
                   is_unusable_path, loads_finite, printable, read_saved,
                   reject_forging_strings, unusable_path_message
 archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
                   guard_state_file -> archy.cli_history, archy.history,
-                  archy.mcp_runs_core, is_unusable_path -> archy.cli_app, archy.mcp,
+                  archy.mcp_runs_core, inert_text -> archy.cli_app, archy.cli_check,
+                  archy.cli_graph, archy.cli_history, archy.cli_render_github,
+                  is_unusable_path -> archy.cli_app, archy.mcp,
                   printable -> archy.cli_render_common, archy.trend,
                   read_saved -> archy.diff, archy.dsm_io, archy.history,
                   reject_forging_strings -> archy.diff, archy.dsm_io,
@@ -22,10 +24,13 @@ from __future__ import annotations
 import errno
 import json
 import math
+import os
 from pathlib import Path
 from typing import TypeVar
 
-from archy.gitcmd import GitFailed, run_git
+from click import unstyle
+
+from archy.gitcmd import GitFailed, git_env, run_git
 from archy.source_files import RefusedFileError, read_capped, read_source
 
 STATE_DIR = ".archy"
@@ -106,6 +111,21 @@ def _forges_output(value: str) -> bool:
 def printable(value: str) -> str:
     """`value` as one inert piece of a text report: escaped when it could forge output."""
     return repr(value).replace("##[", "## [") if _forges_output(value) else value
+
+
+def inert_text(text: str) -> str:
+    """`text` with no line the Actions runner would read as a workflow command.
+
+    Text reports carry layer names, reasons and paths from the analysed project. The
+    runner trims a line before looking for `::`, and reads `##[` anywhere in one.
+    """
+    # Click drops colour codes from output that is not a terminal, which would
+    # uncover a `::` behind one, so none are left for it to drop.
+    text = unstyle(text).replace("\x1b", "^[")
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return "\n".join(
+        f"| {line}" if line.lstrip().startswith("::") else line for line in lines
+    ).replace("##[", "## [")
 
 
 def loads_finite(text: str | bytes) -> object:
@@ -238,21 +258,66 @@ def _delete_once(path: Path, files: tuple[Path, ...]) -> None:
     _rebuilt.add(path.resolve())
 
 
+# Characters an HFS+ volume leaves out when it compares two names.
+_IGNORABLE = dict.fromkeys(
+    (*range(0x200C, 0x2010), *range(0x202A, 0x202F), *range(0x206A, 0x2070), 0xFEFF)
+)
+
+
+def _folded(name: str) -> str:
+    return name.translate(_IGNORABLE).casefold()
+
+
+def _listed(top: Path) -> list[str] | None:
+    """Every path git tracks in the work tree at `top`, or None when it cannot say.
+
+    All of them: no pathspec matches every spelling a filesystem opens as `.archy`.
+    """
+    env = git_env()
+    # Of another repository when a hook runs this in a submodule or beside it.
+    for name in ("GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        env.pop(name, None)
+    try:
+        listed = run_git(top, "ls-files", "-z", "--", check=True, env=env)
+    except (OSError, GitFailed):
+        return None
+    return os.fsdecode(listed.stdout).split("\0")
+
+
+def _is_this_cache(top: Path, entry: str, cache: Path) -> bool:
+    """Whether the tracked `entry` is `cache`, a sidecar of it, or the folder holding it.
+
+    The filesystem says whether two folders are one. Comparing their names would
+    not: one that ignores case or how an accent is composed opens a committed
+    folder under a spelling git never listed.
+    """
+    parts = entry.split("/")
+    if _folded(parts[-1]) in {_folded(cache.name + suffix) for suffix in ("", *_SQLITE_SIDECARS)}:
+        parts = parts[:-1]
+    if not parts or _folded(parts[-1]) != STATE_DIR:
+        return False
+    folder = top.joinpath(*parts)
+    try:
+        # A link is judged where it is used, by `guard_state_file`.
+        return not folder.is_symlink() and os.path.samefile(folder, cache.parent)
+    except OSError:
+        return False
+
+
 def _tracked_by_git(path: Path) -> bool | None:
     """Whether git tracks `path`, a SQLite sidecar of it, or `.archy` itself (a
-    submodule), under any letter case.
+    submodule).
 
     None when the project is in a repository and git could not say.
     """
-    try:
-        listed = run_git(
-            path.parent.parent, "ls-files", "-z", "--", f":(icase){STATE_DIR}", check=True
-        ).stdout
-    except (OSError, GitFailed):
-        project = path.parent.parent.resolve()
-        inside = any((above / ".git").exists() for above in (project, *project.parents))
-        return None if inside else False
-    cache = f"{STATE_DIR}/{path.name}".casefold()
-    names = (STATE_DIR, cache, *(cache + suffix for suffix in _SQLITE_SIDECARS))
-    wanted = {name.encode() for name in names}
-    return any(entry.lower() in wanted for entry in listed.split(b"\0"))
+    project = path.parent.parent.resolve()
+    # Asked from the top of the work tree holding the project, and never from
+    # below it: a repository committed there (`HEAD`, `config`, `objects/`) would
+    # answer with its own empty index.
+    top = next((d for d in (project, *project.parents) if (d / ".git").exists()), None)
+    if top is None:
+        return False
+    listed = _listed(top)
+    if listed is None:
+        return None
+    return any(_is_this_cache(top, entry, path) for entry in listed if entry)

@@ -14,9 +14,8 @@ also printed as a plain line after them. A message or property that held a newli
 escaped the way GitHub specifies.
 
 archy:owns        Annotation, check_annotations, diff_annotations, escape_data,
-                  escape_property, github_lines, inert_text
-archy:mirrored-by github_lines -> archy.cli_check, archy.cli_history,
-                  inert_text -> archy.cli_check, archy.cli_history
+                  escape_property, github_lines
+archy:mirrored-by github_lines -> archy.cli_check, archy.cli_history
 """
 
 from __future__ import annotations
@@ -33,6 +32,7 @@ from archy.gitlog import resolve_repo_root
 from archy.health_models import Finding
 from archy.layers_models import ReachViolation, SdpViolation, Violation
 from archy.ratchet import StrictVerdict
+from archy.state_paths import inert_text
 
 # GitHub's documented limit: 10 annotations per level (error, warning, notice) per step.
 MAX_PER_LEVEL = 10
@@ -58,18 +58,6 @@ def escape_data(text: str) -> str:
 def escape_property(text: str) -> str:
     """A `key=value` property: the message escapes, plus `:` and `,` which delimit it."""
     return escape_data(text).replace(":", "%3A").replace(",", "%2C")
-
-
-def inert_text(text: str) -> str:
-    """`text` with no line the Actions runner would read as a workflow command.
-
-    Text reports carry layer names, reasons and paths from the analysed project. The
-    runner trims a line before looking for `::`, and reads `##[` anywhere in one.
-    """
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    return "\n".join(
-        f"| {line}" if line.lstrip().startswith("::") else line for line in lines
-    ).replace("##[", "## [")
 
 
 def _anchor_candidates(root: Path) -> tuple[Path, ...]:

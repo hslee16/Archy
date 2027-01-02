@@ -50,6 +50,7 @@ from archy.render import render_dsm_html, render_trend_html
 from archy.run_all import RunAllRule, refuse_outside_unless_run_all
 from archy.scan_caveats import scan_caveats
 from archy.scan_config import resolve_run_all
+from archy.state_paths import inert_text
 
 
 @main.command()
@@ -313,7 +314,7 @@ def _emit_affected(g: nx.DiGraph, result: Affected, output: _AffectedOutput) -> 
         for test_path in _affected_test_paths(g, result):
             _echo_quiet_path(test_path, output.print0)
         for line in _quiet_note_lines(result):
-            click.echo(line, err=True)
+            click.echo(inert_text(line), err=True)
     else:
         click.echo(_affected_to_text(result))
 

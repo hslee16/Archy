@@ -56,7 +56,8 @@ Only these modules run a subprocess: `coupling.py`, `gitcheckout.py`,
 (`test_only_git_modules_use_subprocess`)
 
 Before it reads an existing parse cache, archy also runs
-`git -C <project> ... ls-files -z -- :(icase).archy`.
+`git -C <top> ... ls-files -z --`,
+from the top of the repository holding the project.
 
 Running the command matrix records every subprocess call: each is
 `git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=... [<commit>]`, `config --list -z`
