@@ -34,7 +34,7 @@ def test_archy_cycles_rejects_min_size_below_one(acyclic_project: Path):
         with pytest.raises(ValueError) as caught:
             run_cycles(acyclic_project, min_size=bad, internal_only=True)
         assert str(caught.value) == message
-        with pytest.raises(ToolError):
+        with pytest.raises(ToolError, match=message):
             _call_tool(server, "archy_cycles", {"path": path, "min_size": bad})
 
     # Boundary that must still succeed (acyclic project -> no cycles).

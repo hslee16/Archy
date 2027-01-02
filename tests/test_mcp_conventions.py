@@ -10,6 +10,7 @@ from archy.mcp import (
     create_server,
 )
 from archy.mcp_compat import ToolError
+from archy.mcp_runs import run_conventions, run_module_view
 from tests.conventions_helpers import _src_import_project
 from tests.mcp_helpers import call_tool as _call_tool
 
@@ -71,8 +72,11 @@ def test_conventions_tool_rejects_an_unknown_module(acyclic_project: Path):
     # A verdict without a reason is not actionable: an unknown name must fail
     # loudly rather than return an empty view that reads as "imports nothing".
 
+    message = "no module 'pkg.nope' under "
+    with pytest.raises(LookupError, match=message):
+        run_module_view(acyclic_project, "pkg.nope", include_tests=False)
     server = create_server()
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError, match=message):
         _call_tool(
             server,
             "archy_module_view",
@@ -84,8 +88,11 @@ def test_conventions_tool_rejects_a_nonsense_min_family(acyclic_project: Path):
     # Tier-2 usage error: an invalid argument value raises rather than
     # returning a confusing empty report (#229 error model).
 
+    message = "min_family must be >= 2; got 1"
+    with pytest.raises(ValueError, match=message):
+        run_conventions(acyclic_project, min_family=1, include_tests=False)
     server = create_server()
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError, match=message):
         _call_tool(
             server,
             "archy_conventions",

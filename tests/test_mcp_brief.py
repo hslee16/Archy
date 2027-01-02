@@ -224,7 +224,10 @@ def test_brief_payload_has_the_cli_json_field_names(tmp_path: Path):
 def test_brief_rejects_a_nonsense_top_n(tmp_path: Path):
 
     project = _write_brief_project(tmp_path, with_config=False)
-    with pytest.raises(ToolError):
+    message = "top_n must be >= 1; got 0"
+    with pytest.raises(ValueError, match=message):
+        run_brief(project, top_n=0, with_contracts=False, include_tests=False)
+    with pytest.raises(ToolError, match=message):
         _call_tool(create_server(), "archy_brief", {"path": str(project), "top_n": 0})
 
 

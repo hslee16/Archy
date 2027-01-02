@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -16,10 +17,12 @@ from archy.mcp_compat import ToolError
 from archy.mcp_payloads import ForbiddenEdge
 from archy.mcp_runs import (
     run_diff,
+    run_graph,
     run_score,
     run_snapshot,
     run_trend,
 )
+from archy.mcp_runs_check import archy_score
 from tests.mcp_helpers import (
     _add_cycle_and_resnapshot,
     _list_tools,
@@ -68,9 +71,17 @@ def test_error_model_tier2_raises_tier3_returns_in_band(acyclic_project: Path):
     path = str(acyclic_project)
 
     # Tier 2: bad argument value -> isError.
-    with pytest.raises(ToolError):
+    format_message = "response_format must be 'summary' or 'full'; got 'xml'"
+    with pytest.raises(ValueError, match=format_message):
+        run_graph(
+            acyclic_project, response_format="xml", internal_only=True, max_nodes=10, top_n=20
+        )
+    with pytest.raises(ToolError, match=format_message):
         _call_tool(server, "archy_graph", {"path": path, "response_format": "xml"})
-    with pytest.raises(ToolError):
+    view_message = "view must be 'current' or 'history'; got 'sideways'"
+    with pytest.raises(ValueError, match=view_message):
+        archy_score(path, view="sideways")
+    with pytest.raises(ToolError, match=view_message):
         _call_tool(server, "archy_score", {"path": path, "view": "sideways"})
 
     # Tier 3: recoverable preconditions -> in-band result (no raise).
@@ -87,7 +98,10 @@ def test_score_history_view_rejects_a_nonexistent_project_path(tmp_path: Path):
     missing = tmp_path / "no-such-project"
     assert not missing.exists()
 
-    with pytest.raises(ToolError):
+    message = re.escape(f"Directory '{missing}' does not exist.")
+    with pytest.raises(ValueError, match=message):
+        archy_score(str(missing), view="history")
+    with pytest.raises(ToolError, match=message):
         _call_tool(
             create_server(),
             "archy_score",
@@ -103,7 +117,10 @@ def test_score_rejects_a_file_as_the_project_path(tmp_path: Path):
     project = tmp_path / "not-a-directory"
     project.write_text("x = 1\n")
 
-    with pytest.raises(ToolError):
+    message = re.escape(f"Directory '{project}' is a file.")
+    with pytest.raises(ValueError, match=message):
+        archy_score(str(project))
+    with pytest.raises(ToolError, match=message):
         _call_tool(create_server(), "archy_score", {"path": str(project)})
 
     assert project.read_text() == "x = 1\n"
@@ -176,10 +193,9 @@ def test_archy_score_rejects_strict_tolerance_outside_unit_interval(acyclic_proj
                 strict_tolerance=tolerance,
             )
         assert str(caught.value) == message
-        # mcp 2.x ToolError is "Error executing tool archy_score" without the
-        # underlying ValueError text; 1.x keeps it. The exact message is pinned
-        # on the direct run_score raise above.
-        with pytest.raises(ToolError):
+        # Both SDK majors keep the ValueError text behind their own prefix, so
+        # the reason is pinned on the wire as well as on run_score above.
+        with pytest.raises(ToolError, match=re.escape(message)):
             _call_tool(
                 server,
                 "archy_score",
