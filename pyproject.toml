@@ -93,6 +93,7 @@ dev = [
     "grimp>=3.18",
     "pytest>=8.0",
     "pytest-cov>=5.0",
+    "pytest-xdist>=3.6",
     "ruff>=0.6",
     "ty>=0.0.1a1",
     "import-linter>=2.11,<2.16 ; python_version < '3.11'",
