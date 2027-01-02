@@ -326,6 +326,12 @@ def remove_instructions(existing: str | None) -> str | None:
     return None if not remainder.strip() else remainder
 
 
+def _remove_instructions_for_uninstall(existing: str | None) -> str | None:
+    """``remove_instructions`` with the empty-file decision left to the uninstall writer."""
+    stripped = remove_instructions(existing)
+    return "" if stripped is None and existing is not None else stripped
+
+
 def _without_span(text: str, span: tuple[int, int]) -> str:
     start, end = span
     before = text[:start]
@@ -350,13 +356,14 @@ def instructions_action(path: Path, scope: Scope, *, for_uninstall: bool) -> Fil
     nothing: a client-wide file is loaded in every project, Python or not, and
     an install that once wrote the block there is cleaned up by ``retire`` (#560).
     Uninstall strips the block and deletes the file only when nothing else is in it,
-    for a rules file archy owns as much as for a shared one (#1061).
+    for a rules file archy owns as much as for a shared one (#1061). A linked one is
+    written through instead.
     """
     return FileAction(
         path=path,
         kind="instructions",
         render=upsert_instructions,
-        unrender=remove_instructions,
+        unrender=_remove_instructions_for_uninstall if for_uninstall else remove_instructions,
         retire=scope is Scope.GLOBAL and not for_uninstall,
     )
 

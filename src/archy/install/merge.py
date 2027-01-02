@@ -624,12 +624,12 @@ _EMPTY_SHELLS: tuple[JsonObj, ...] = ({}, {"mcpServers": {}}, {"mcp": {}})
 
 
 def nothing_left(text: str, suffix: str) -> bool:
-    """Whether a config file uninstall has stripped holds nothing of anyone's.
+    """Whether a client file uninstall has stripped holds nothing of anyone's.
 
     Then it is the shell install wrote to hold archy's entry, and uninstall
     deletes it instead of leaving `{"mcpServers": {}}` in a project (#1885). A
-    TOML file must be blank, not merely empty of tables: a comment is the user's.
+    TOML or Markdown file must be blank, not merely empty of tables or blocks.
     """
-    if suffix == ".toml":
+    if suffix in {".toml", ".md", ".mdc"}:
         return not text.strip()
     return _parsed(text, suffix) in _EMPTY_SHELLS

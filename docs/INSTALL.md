@@ -84,8 +84,8 @@ when it is alone on its line. Quoted with text on both sides (in backticks, say)
 it is your text and is ignored; with text on one side only the file is refused,
 since it could be either. Cursor's and Continue's rules files are archy's own,
 but are treated the same way: uninstall removes archy's block and deletes the file
-only when nothing else is in it, so text you added there, or reach through a link
-to it, is kept.
+only when nothing else is in it, so text you added there is kept. A symlinked one
+is never deleted: archy's block comes out of its target and the link stays.
 
 ```bash
 uvx archy install                              # detect, confirm, wire all
@@ -237,8 +237,10 @@ A config file left holding nothing once archy's part is out (`{}`,
 `--location local` a directory below the project that this leaves empty is
 removed too, whoever made it, so install then uninstall leaves a clean project
 clean. A global uninstall removes no directory. An emptied JSON or TOML
-config that any client reaches through a link is not deleted: it is written,
-as install does, and the link stays. Uninstall cannot tell a shell that install made from one you had
+config, or instruction file, that a client in the same uninstall reaches
+through a symlinked file is not deleted: it is written, as install does, and
+the link stays. A file inside a linked folder is deleted as before.
+Uninstall cannot tell a shell that install made from one you had
 yourself, so an empty `{"mcpServers": {}}` of yours that gained archy's entry
 goes too, as does an empty `permissions.allow` in Claude's `settings.json`. A
 file holding anything else of yours, a comment in `config.toml` included, stays.
