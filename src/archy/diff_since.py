@@ -5,9 +5,8 @@ the current tree is, and snapshotted; the directory is gone when this returns or
 raises. Same `compute_diff`; the baseline differs from a saved one in where it
 comes from and in also carrying the findings of today's rules (`baseline_at_ref`).
 
-archy:owns        baseline_at_ref
-archy:mirrored-by baseline_at_ref -> archy.cli_history, archy.mcp_runs_check,
-                  archy.mcp_runs_diff
+archy:owns        baseline_at_ref, remembered_baseline_at_ref
+archy:mirrored-by baseline_at_ref -> archy.cli_history, archy.mcp_runs_check
 """
 
 from __future__ import annotations
@@ -17,21 +16,33 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
-from typing import TypeVar
+from typing import NamedTuple, TypeVar
 
 from archy.diff import Snapshot, take_snapshot
 from archy.diff_models import LoadPair, ScanOptions
-from archy.gitcheckout import RefScanError, checkout_at, without_checkout
+from archy.diff_since_memo import Kept, baseline_key
+from archy.gitcheckout import RefScanError, checkout_at, checkout_top, without_checkout
 from archy.gitlog import git_visible_python
 from archy.graph_models import LayerConfigError, ScanTooLargeError
 from archy.graph_ref_scan import scanning_ref
 from archy.health import python_files
-from archy.layers_config import discover_config, health_rules
+from archy.layers_config import LayerConfig, discover_config, health_rules, load_config
 from archy.ratchet import RulesFingerprint
 from archy.since_change import config_changed
 from archy.smell_diff import collect_smells_at_ref
 
 _Row = TypeVar("_Row")
+
+BASELINES: Kept[Snapshot] = Kept()
+
+
+class _Asked(NamedTuple):
+    """What `baseline_at_ref` was called with."""
+
+    path: Path
+    ref: str
+    load_pair: LoadPair
+    scan: ScanOptions
 
 
 def _never_in_a_ref(path: Path, scan: ScanOptions) -> frozenset[str]:
@@ -63,30 +74,83 @@ def baseline_at_ref(path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions
     weakened-rule check need. The rules fingerprint is the ref's (`_rules_at_ref`).
     Today's rules that cannot be applied to that tree are skipped, with a warning.
     """
+    return _at_ref(_Asked(path, ref, load_pair, scan), None)
+
+
+def remembered_baseline_at_ref(
+    path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions
+) -> Snapshot:
+    """`baseline_at_ref` for the MCP server, which asks about one ref again and
+    again: an unchanged checkout is not rescanned (#1991). `load_pair` is then not
+    called, so it must have no effect its caller relies on.
+    """
+    return _at_ref(_Asked(path, ref, load_pair, scan), BASELINES)
+
+
+def _at_ref(asked: _Asked, kept: Kept[Snapshot] | None) -> Snapshot:
+    path, ref, _, scan = asked
     with checkout_at(path, ref) as base, scanning_ref(ref):
         # Outside `_ref_errors`: a fault in today's settings is not one of the ref's.
         never = _never_in_a_ref(path, scan)
         with _ref_errors(ref, base):
-            graph, full = load_pair(base)
-            then = take_snapshot(
-                graph, config_path=discover_config(base), scan_root=base, reach_graph=full
-            )
-            today = partial(
-                take_snapshot,
-                graph,
-                config_path=discover_config(path),
-                scan_root=path,
-                reach_graph=full,
-                score=then.score,
-            )
-            findings = _with_todays_findings(then, today, ref)
-            only = frozenset(python_files(base, scan(base))) - never
-            smells = collect_smells_at_ref(
-                base, only=only, thresholds=health_rules(base), **scan(base)
-            )
-            return findings.model_copy(
-                update={"smells": smells, "rules": _rules_at_ref(then.rules, path, ref, base)}
-            )
+            then = _scanned(asked, base, never, kept)
+            return then.model_copy(update={"rules": _rules_at_ref(then.rules, path, ref, base)})
+
+
+def _scanned(
+    asked: _Asked, base: Path, never: frozenset[str], kept: Kept[Snapshot] | None
+) -> Snapshot:
+    """The baseline of the checkout at `base`, from `kept` when it holds this one."""
+    if kept is None:
+        return _scan_ref(asked, base, never, {"config_path": discover_config(asked.path)})[0]
+    path, ref = asked.path, asked.ref
+    # Read once, so the key and the scan cannot judge by different files.
+    try:
+        config = _todays_config(path)
+    except LayerConfigError:
+        # The scan meets the same refusal and warns; nothing is kept.
+        return _scan_ref(asked, base, never, {"config_path": discover_config(path)})[0]
+    top = checkout_top(base, path, ref)
+    key = baseline_key(top, str(path.resolve()), ref, sorted(never), repr(config))
+    held = kept.recall(key)
+    if held is not None:
+        return held
+    then, judged = _scan_ref(asked, base, never, {"config": config})
+    # A rule set that did not fit is warned about on every call.
+    if judged:
+        kept.keep(key, then)
+    return then
+
+
+def _todays_config(path: Path) -> LayerConfig | None:
+    """Today's archy.yaml as the baseline is judged by it."""
+    found = discover_config(path)
+    return None if found is None else load_config(found, scan_root=path)
+
+
+def _scan_ref(
+    asked: _Asked, base: Path, never: frozenset[str], todays: dict
+) -> tuple[Snapshot, bool]:
+    """The baseline of the checkout at `base`, and whether today's rules judged it.
+
+    `todays` names those rules for `take_snapshot`, loaded or by path.
+    """
+    path, ref, load_pair, scan = asked
+    graph, full = load_pair(base)
+    then = take_snapshot(graph, config_path=discover_config(base), scan_root=base, reach_graph=full)
+    today = partial(
+        take_snapshot,
+        graph,
+        **todays,
+        scan_root=path,
+        reach_graph=full,
+        score=then.score,
+    )
+    findings = _with_todays_findings(then, today, ref)
+    only = frozenset(python_files(base, scan(base))) - never
+    smells = collect_smells_at_ref(base, only=only, thresholds=health_rules(base), **scan(base))
+    # Returned unchanged when today's rules did not fit.
+    return findings.model_copy(update={"smells": smells}), findings is not then
 
 
 def _rules_at_ref(

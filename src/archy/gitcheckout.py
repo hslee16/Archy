@@ -11,7 +11,7 @@ files, gitignored files and submodule contents, all of which the current scan re
 `gitcheckout_overlay` adds their Python files back (#1231). The whole repository is extracted, not
 just the project folder, so a config or package above the project still resolves.
 
-archy:owns        RefScanError, checkout_at, without_checkout
+archy:owns        RefScanError, checkout_at, checkout_top, without_checkout
 archy:mirrored-by RefScanError -> archy.cli_history, archy.diff_since,
                   archy.score_compare
 """
@@ -109,6 +109,16 @@ def checkout_at(root: Path, ref: str) -> Generator[Path]:
             # A link loop in the ref's tree, for one.
             raise RefScanError(ref, without_checkout(str(exc), top)) from exc
         yield top / root.resolve().relative_to(repo.resolve())
+
+
+def checkout_top(project: Path, root: Path, ref: str) -> Path:
+    """The whole checkout that holds `project`, which `checkout_at(root, ref)` yielded.
+
+    Counted up from `root`'s place in its repository: any folder name, the
+    checkout's own included, can appear in a project's path.
+    """
+    depth = len(root.resolve().relative_to(require_commit(root, ref).resolve()).parts)
+    return project.parents[depth - 1] if depth else project
 
 
 @contextmanager

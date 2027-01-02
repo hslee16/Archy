@@ -117,6 +117,7 @@ layers:
       - "archy.diff_models"
       - "archy.diff_sets"
       - "archy.diff_since"
+      - "archy.diff_since_memo"
       - "archy.gitcheckout"
       - "archy.diff_summary"
       - "archy.duplicates"
