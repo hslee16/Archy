@@ -74,4 +74,4 @@ def test_the_2x_job_runs_the_marker_and_names_no_files():
         line.strip() for line in workflow.splitlines() if ".venv-mcp2/bin/python -m pytest" in line
     ]
 
-    assert command == "run: .venv-mcp2/bin/python -m pytest -m mcp_sdk -q"
+    assert command == "run: .venv-mcp2/bin/python -m pytest -m mcp_sdk -q -rs"
