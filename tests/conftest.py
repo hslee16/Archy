@@ -73,7 +73,13 @@ def _git_test_global_config(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "[commit]\n"
         "\tgpgsign = false\n"
         "[tag]\n"
-        "\tgpgsign = false\n",
+        "\tgpgsign = false\n"
+        # A commit may start maintenance detached; its lock under `.git` appears and
+        # vanishes while a test compares or copies the tree (#1449, #2258).
+        "[maintenance]\n"
+        "\tauto = false\n"
+        "[gc]\n"
+        "\tauto = 0\n",
         encoding="utf-8",
     )
     return config
