@@ -61,6 +61,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.disk_names import DiskNames
+from archy.git_history import history_log
 from archy.gitcmd import GitFailed, run_git_text
 from archy.gitlog import (
     NameStatusEntry,
@@ -176,11 +177,15 @@ def git_cochange(
         return None
 
     try:
-        log_proc = run_git_text(repo_root, *_log_args(repo_root, since), check=True)
+        args = _log_args(repo_root, since)
+        if since:
+            log_text = run_git_text(repo_root, *args, check=True).stdout
+        else:
+            log_text = history_log(repo_root, tuple(args))
     except GitFailed:
         return None
 
-    commits, renames = _group_commits(parse_name_status_z(log_proc.stdout))
+    commits, renames = _group_commits(parse_name_status_z(log_text))
     names = DiskNames(root.resolve())
 
     # A folded path can occur in thousands of commits. Resolve it once per log.
