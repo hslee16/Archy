@@ -35,7 +35,7 @@ from archy.diff import (
 )
 from archy.diff_models import depth_moved
 from archy.diff_since import (
-    baseline_at_ref,
+    remembered_baseline_at_ref,
 )
 from archy.diff_summary import (
     summarize_diff,
@@ -263,7 +263,7 @@ def _diff_at_ref(
     if unanswerable := _no_history_to_compare(path, since):
         return DiffErrorPayload(error=unanswerable)
     try:
-        snapshot = baseline_at_ref(path, since, _load_graph_pair, graph_kwargs)
+        snapshot = remembered_baseline_at_ref(path, since, _load_graph_pair, graph_kwargs)
         # Inside, so a refused `health:` section in today's config is a payload too.
         compared = _compare(path, snapshot, at_ref=True)
     except ValueError as exc:
