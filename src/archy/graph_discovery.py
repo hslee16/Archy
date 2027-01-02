@@ -23,6 +23,7 @@ from __future__ import annotations
 import difflib
 import errno
 import os
+import re
 import stat
 import warnings
 from collections.abc import Iterable, Iterator
@@ -205,6 +206,10 @@ UNPRINTABLE_MESSAGE = (
 )
 
 
+# C0, DEL, C1 and the two Unicode line separators.
+_CONTROL = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]")
+
+
 def is_unprintable_name(name: str) -> bool:
     """Whether a file or directory name could forge lines in archy's output.
 
@@ -212,11 +217,7 @@ def is_unprintable_name(name: str) -> bool:
     a line starting `::`, or holding `##[`, as a command. No import can name such a
     file, so leaving it out loses no edge.
     """
-    return (
-        any(ord(c) < 32 or 127 <= ord(c) < 160 or c in "\u2028\u2029" for c in name)
-        or name.lstrip().startswith("::")
-        or "##[" in name
-    )
+    return bool(_CONTROL.search(name)) or name.lstrip().startswith("::") or "##[" in name
 
 
 def warn_unparsed(files: tuple[str, ...]) -> None:
@@ -882,8 +883,16 @@ def _is_directory(path: Path) -> bool:
         return False
 
 
-def _rel_in_scan(path: Path, resolved_root: Path) -> Path | None:
-    return path.relative_to(resolved_root) if path.is_relative_to(resolved_root) else None
+def _parts_in_scan(path: Path, resolved_root: Path) -> tuple[str, ...] | None:
+    """`path`'s parts under `resolved_root`, or None when it is not under it.
+
+    Not `is_relative_to` and `relative_to`: on Python 3.12 both compare against
+    every ancestor in turn, and discovery asks once per file (#1979).
+    """
+    parts = path.parts
+    depth = len(resolved_root.parts)
+    # Compared as a path, so a filesystem that ignores case still matches.
+    return parts[depth:] if type(path)(*parts[:depth]) == resolved_root else None
 
 
 def is_ignored_path(
@@ -914,23 +923,23 @@ def is_ignored_path(
         # The walk warns about an unreadable symlink before asking; any other
         # caller gets the safe answer.
         return True
-    rel = _rel_in_scan(resolved_path, resolved_root)
-    if rel is None:
+    below = _parts_in_scan(resolved_path, resolved_root)
+    if below is None:
         # A symlink to a file outside the root is judged by where it sits (#1575).
-        rel = _rel_in_scan(_in_tree(path), resolved_root)
-    current: Path | None = None if rel is None else resolved_root
-    if rel is None:
+        below = _parts_in_scan(_in_tree(path), resolved_root)
+    current: Path | None = None if below is None else resolved_root
+    if below is None:
         # Path is outside the scan root (watcher unit tests pass synthetic
         # absolutes). Fall back to the full path so in-path ignored names like
         # ``.venv`` still filter; no directory can be probed from it.
-        rel = path
+        below = path.parts
     walk = _IgnoreWalk(
         user_ignored=ignored - DEFAULT_IGNORED_DIRS,
         path=resolved_path,
         root=resolved_root,
         extra_roots=extra_roots,
     )
-    for part in rel.parts[:-1]:
+    for part in below[:-1]:
         current = None if current is None else current / part
         if walk.refuses(part, current):
             return True
