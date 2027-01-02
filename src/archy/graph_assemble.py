@@ -370,21 +370,21 @@ def _call_end(
     return None if target in (None, m.qualname) else _Alias(target, resolved.deferred)
 
 
-def graph_to_dict(graph: nx.DiGraph) -> dict:
+def graph_to_dict(graph: nx.DiGraph, *, visible_nodes: set[str] | None = None) -> dict:
     """Serialize a graph to the JSON shape emitted by `archy graph --format json`.
 
     Per-node `instability` (Martin's `I`), `propagation_cost` (MacCormack
     reverse-reach fraction), and `edit_risk` (geometric-mean composite of
     propagation cost, normalized fan-in, and instability) are attached to
     internal nodes only; external modules have no meaningful values within
-    the project. When called on a subgraph (e.g. by `archy_graph` with `focus`),
-    values are computed relative to that subgraph's scope, not the full
-    project. For the canonical project-wide propagation cost, read
-    `archy score`'s `inputs.propagation_cost`.
+    the project. Pass the full graph with `visible_nodes` to serialize only
+    the induced subgraph while keeping project-wide metrics (#2300).
     """
     instability = compute_instability(graph)
     _, propagation_cost = compute_propagation_cost(graph)
     edit_risk = compute_edit_risk(graph)
+    if visible_nodes is not None:
+        graph = graph.subgraph(visible_nodes)
     return {
         "root": graph.graph.get("root"),
         "parse_errors": list(graph.graph.get("parse_errors", ())),

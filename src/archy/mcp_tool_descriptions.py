@@ -461,7 +461,8 @@ ARCHY_GRAPH_DESCRIPTION = (
     "removed archy_graph_focus) for a bounded subgraph centered on those "
     "modules: `depth` caps hop distance and `direction` is 'in' (who "
     "depends on me), 'out' (my dependencies), or 'both'; each edge "
-    "carries the source line numbers of the import statements. "
+    "carries the source line numbers of the import statements. Node metrics "
+    "remain project-wide even with `focus`. "
     "`include_names=true` adds each edge's `names`, what the link takes from "
     "the target (null when unknown, as for `import x`); it is off by default "
     'for size, works with `focus` and with `response_format="full"`, and is '
