@@ -20,6 +20,7 @@ from archy.mcp_compat import ToolError
 from archy.mcp_runs import (
     run_affected,
     run_impact,
+    validate_impact_mode,
 )
 from tests.mcp_helpers import (
     _FILTER_MISS,
@@ -57,9 +58,9 @@ def test_archy_impact_rejects_max_chains_zero(acyclic_project: Path):
     with pytest.raises(ValueError) as caught:
         run_impact(acyclic_project, files=[Path("pkg/b.py")], max_chains=0)
     assert str(caught.value) == message
-    # mcp 2.x wraps as ToolError("Error executing tool <name>: <msg>"); pin the
-    # refusal reaches the agent, not the exact outer wording.
-    with pytest.raises(ToolError):
+    # Both SDK majors wrap it as "Error executing tool <name>: <msg>"; pin that
+    # the reason reaches the agent, not the exact outer wording.
+    with pytest.raises(ToolError, match=re.escape(message)):
         _call_tool(
             server,
             "archy_impact",
@@ -275,8 +276,11 @@ def test_archy_impact_keeps_the_static_caveat_when_a_sound_filter_selects_nothin
 
 def test_impact_tool_validates_mode(acyclic_project: Path):
 
+    message = "mode must be 'blast' or 'affected'; got 'sideways'"
+    with pytest.raises(ValueError, match=message):
+        validate_impact_mode("sideways")
     server = create_server()
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolError, match=message):
         _call_tool(
             server,
             "archy_impact",
