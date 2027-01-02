@@ -72,7 +72,7 @@ jobs:
         run: uv run archy conventions . --emit-headers --check
 
       # The four archy gates run first: they take seconds, the suite takes minutes (#2008).
-      # upstream.yml runs the same suite serially, which is the control for `-n auto`.
+      # upstream.yml still runs the suite serially, but only weekly and on upgraded dependencies.
       # `-rs` names every skip and its reason, so a test that no job runs shows in the log (#2003).
       - name: Tests
         run: uv run pytest -n auto -rs --durations=25
