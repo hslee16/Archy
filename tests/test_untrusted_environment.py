@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -40,9 +41,8 @@ def test_a_repository_committed_in_a_subdirectory_does_not_vouch_for_its_cache(
     (src / "objects").mkdir()
     (src / "refs").mkdir()
 
-    guard_cache_file(cache)
-
-    assert not cache.exists()  # not trusted: thrown away and rebuilt
+    with pytest.raises(UnsafeStatePathError, match="tracked by git"):
+        guard_cache_file(cache)
 
 
 def test_a_project_below_the_top_of_its_repository_keeps_its_cache(tmp_path: Path):
@@ -107,3 +107,59 @@ def test_a_refusal_that_quotes_the_config_prints_no_workflow_command(tmp_path: P
     assert result.exit_code == 2
     assert "forged" in result.output
     assert not [line for line in result.output.splitlines() if line.lstrip().startswith("::")]
+
+
+def test_a_cache_committed_under_another_letter_case_is_refused(tmp_path: Path):
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "SUB").mkdir()
+    cache = tmp_path / "SUB" / ".archy" / "index.db"
+    cache.parent.mkdir()
+    cache.write_text("forged")
+    blob = subprocess.run(
+        ["git", "-C", str(tmp_path), "hash-object", "-w", str(cache)],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    _git(tmp_path, "update-index", "--add", "--cacheinfo", f"100644,{blob},sub/.archy/index.db")
+
+    with pytest.raises(UnsafeStatePathError, match="tracked by git"):
+        guard_cache_file(cache)
+
+
+@pytest.mark.parametrize("name", ["\x1b[m::add-mask::K", "a\x1b[0m\n\x1b[m::error::x"])
+def test_a_colour_code_does_not_carry_a_command_past_the_neutraliser(tmp_path: Path, name: str):
+    (tmp_path / "m.py").write_text("")
+    (tmp_path / "archy.yaml").write_text(f"{json.dumps(name)}: 1\n")
+
+    result = CliRunner().invoke(main, ["check", str(tmp_path)])
+
+    assert result.exit_code == 2
+    assert "::" in result.output
+    assert not [line for line in result.output.splitlines() if line.lstrip().startswith("::")]
+
+
+def test_a_scan_warning_that_quotes_a_file_name_is_inert(tmp_path: Path):
+    (tmp_path / "##[error]x.py").write_text("")
+    (tmp_path / "m.py").write_text("")
+
+    result = CliRunner().invoke(main, ["cycles", str(tmp_path)])
+
+    assert "did not scan" in result.output
+    assert "##[" not in result.output
+
+
+def test_a_contracts_refusal_that_quotes_the_config_is_inert(tmp_path: Path):
+    pytest.importorskip("importlinter")
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / ".importlinter").write_text(
+        "[importlinter]\nroot_package = pkg\n\n[importlinter:contract:a]\n"
+        "name = a\ntype = ##[error]TYPE\n"
+    )
+
+    result = CliRunner().invoke(main, ["contracts", str(tmp_path)])
+
+    assert result.exit_code == 2
+    assert "TYPE" in result.output
+    assert "##[" not in result.output

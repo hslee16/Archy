@@ -11,7 +11,7 @@ archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
 archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
                   guard_state_file -> archy.cli_history, archy.history,
                   archy.mcp_runs_core, inert_text -> archy.cli_app, archy.cli_check,
-                  archy.cli_history, archy.cli_render_github,
+                  archy.cli_graph, archy.cli_history, archy.cli_render_github,
                   is_unusable_path -> archy.cli_app, archy.mcp,
                   printable -> archy.cli_render_common, archy.trend,
                   read_saved -> archy.diff, archy.dsm_io, archy.history,
@@ -26,6 +26,8 @@ import json
 import math
 from pathlib import Path
 from typing import TypeVar
+
+from click import unstyle
 
 from archy.gitcmd import GitFailed, git_env, run_git
 from archy.source_files import RefusedFileError, read_capped, read_source
@@ -116,6 +118,9 @@ def inert_text(text: str) -> str:
     Text reports carry layer names, reasons and paths from the analysed project. The
     runner trims a line before looking for `::`, and reads `##[` anywhere in one.
     """
+    # Click drops colour codes from output that is not a terminal, which would
+    # uncover a `::` behind one, so none are left for it to drop.
+    text = unstyle(text).replace("\x1b", "^[")
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     return "\n".join(
         f"| {line}" if line.lstrip().startswith("::") else line for line in lines
@@ -252,18 +257,18 @@ def _delete_once(path: Path, files: tuple[Path, ...]) -> None:
     _rebuilt.add(path.resolve())
 
 
-def _git_dir_is_the_work_trees(project: Path) -> bool:
-    """Whether git, asked from `project`, reads the repository whose work tree holds it.
-
-    A repository committed into a directory below that one (`HEAD`, `config`,
-    `objects/`, `refs/`) would answer for the directory with its own empty index.
-    """
-    top = next((d for d in (project, *project.parents) if (d / ".git").exists()), None)
-    if top is None or top == project:
-        return True
-    asked = ("rev-parse", "--absolute-git-dir")
-    here = run_git(project, *asked, check=True).stdout
-    return here == run_git(top, *asked, check=True).stdout
+def _listed(top: Path, state: str) -> list[bytes] | None:
+    """What git tracks under `state` in the work tree at `top`, or None when it cannot say."""
+    magic = "icase" if state == STATE_DIR else "icase,literal"
+    env = git_env()
+    # Of another repository when a hook runs this in a submodule or beside it.
+    for name in ("GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        env.pop(name, None)
+    try:
+        listed = run_git(top, "ls-files", "-z", "--", f":({magic}){state}", check=True, env=env)
+    except (OSError, GitFailed):
+        return None
+    return listed.stdout.split(b"\0")
 
 
 def _tracked_by_git(path: Path) -> bool | None:
@@ -272,27 +277,20 @@ def _tracked_by_git(path: Path) -> bool | None:
 
     None when the project is in a repository and git could not say.
     """
-    try:
-        if not _git_dir_is_the_work_trees(path.parent.parent.resolve()):
-            return None
-        env = git_env()
-        # Of another repository when a hook runs this in a submodule or beside it.
-        for name in ("GIT_INDEX_FILE", "GIT_COMMON_DIR"):
-            env.pop(name, None)
-        listed = run_git(
-            path.parent.parent,
-            "ls-files",
-            "-z",
-            "--",
-            f":(icase){STATE_DIR}",
-            check=True,
-            env=env,
-        ).stdout
-    except (OSError, GitFailed):
-        project = path.parent.parent.resolve()
-        inside = any((above / ".git").exists() for above in (project, *project.parents))
-        return None if inside else False
-    cache = f"{STATE_DIR}/{path.name}".casefold()
-    names = (STATE_DIR, cache, *(cache + suffix for suffix in _SQLITE_SIDECARS))
+    project = path.parent.parent.resolve()
+    # Asked from the top of the work tree holding the project, and never from
+    # below it: a repository committed there (`HEAD`, `config`, `objects/`) would
+    # answer with its own empty index.
+    top = next((d for d in (project, *project.parents) if (d / ".git").exists()), None)
+    if top is None:
+        return False
+    # The folders above the cache are matched in any letter case too, as a
+    # filesystem that ignores case opens it under either.
+    state = "".join(f"{part}/" for part in project.relative_to(top).parts) + STATE_DIR
+    listed = _listed(top, state)
+    if listed is None:
+        return None
+    cache = f"{state}/{path.name}".casefold()
+    names = (state.casefold(), cache, *(cache + suffix for suffix in _SQLITE_SIDECARS))
     wanted = {name.encode() for name in names}
-    return any(entry.lower() in wanted for entry in listed.split(b"\0"))
+    return any(entry.lower() in wanted for entry in listed)

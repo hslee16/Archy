@@ -379,13 +379,13 @@ def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
         result = run_contracts(path, config_filename=config_filename)
     except (ContractsNotAvailable, ContractsConfigError) as exc:
         # Exit 2: the contracts could not be checked, which is not a finding (#1189).
-        click.echo(str(exc), err=True)
+        click.echo(inert_text(str(exc)), err=True)
         sys.exit(2)
 
     if fmt == "json":
         click.echo(json.dumps(_contracts_to_dict(result), indent=2, sort_keys=True))
     else:
-        click.echo(_contracts_to_text(result))
+        click.echo(inert_text(_contracts_to_text(result)))
     # `verified`, not `all_kept`: exiting 0 on a contract that could not have
     # failed is what let a forbidden transitive path ship green (#435).
     sys.exit(0 if result.verified else 1)
@@ -423,10 +423,10 @@ def _run_check_contracts(
         )
         return ContractsOutcome(result=result)
     except ContractsNotAvailable as exc:
-        click.echo(f"# --contracts unavailable: {exc}", err=True)
+        click.echo(inert_text(f"# --contracts unavailable: {exc}"), err=True)
         return ContractsOutcome(available=False, error=str(exc))
     except ContractsConfigError as exc:
-        click.echo(f"# --contracts unavailable: {exc}", err=True)
+        click.echo(inert_text(f"# --contracts unavailable: {exc}"), err=True)
         return ContractsOutcome(available=True, error=str(exc))
 
 

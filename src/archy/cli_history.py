@@ -315,7 +315,7 @@ def _git_for_record(path: Path, scan: dict, record: bool) -> tuple[str | None, s
     commit, branch = git_metadata(path)
     if (why := record_warning(path, commit)) is not None:
         scan["record_warning"] = why
-        click.echo(f"[archy] warning: {why}", err=True)
+        click.echo(inert_text(f"[archy] warning: {why}"), err=True)
     return commit, branch
 
 
@@ -765,7 +765,7 @@ def cycles(
     if fmt == "json":
         click.echo(json.dumps(_cycles_payload(scan, exclude), indent=2, sort_keys=True))
         if no_modules is not None and not strict:
-            click.echo(f"warning: {no_modules}", err=True)
+            click.echo(inert_text(f"warning: {no_modules}"), err=True)
     else:
         click.echo(_cycles_text(scan, min_size, exclude, no_modules))
 

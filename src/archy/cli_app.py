@@ -71,7 +71,7 @@ def _scan_warnings_on_stderr() -> Generator[None]:
                 original(message, category, filename, lineno, file, line)
             elif str(message) not in said:
                 said.add(str(message))
-                click.echo(f"[archy] warning: {message}", err=True)
+                click.echo(inert_text(f"[archy] warning: {message}"), err=True)
 
         warnings.showwarning = show  # ty: ignore[invalid-assignment]
         yield
