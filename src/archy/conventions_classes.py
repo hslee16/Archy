@@ -35,7 +35,7 @@ from typing import Protocol
 
 from archy.conventions_exports import Exports
 from archy.conventions_namespace import Namespace, _base_name, module_namespace
-from archy.conventions_shadows import Shadows, local_shadows
+from archy.conventions_shadows import Shadows
 from archy.graph_resolve import resolve_relative_import
 
 ClassKey = tuple[str, str]
@@ -62,6 +62,7 @@ class _Facts(Protocol):
     classes: list[ast.ClassDef]
     all_classes: list[ast.ClassDef]
     declared: Exports | None
+    shadows: Shadows
 
 
 def _relative(module: str | None, level: int, package: str) -> str:
@@ -82,10 +83,7 @@ class ClassIndex:
                 f.body, f.qualname, is_package=f.is_package, relative=_relative
             )
             self._spaces[f.qualname] = space
-            # Nothing local shadows at module scope.
-            top = set(f.classes)
-            nested = (c for c in f.all_classes if c not in top)
-            self._shadows[f.qualname] = local_shadows(f.body, nested)
+            self._shadows[f.qualname] = f.shadows
             for cls in f.all_classes:
                 self.nodes.setdefault((f.qualname, cls.name), cls)
 

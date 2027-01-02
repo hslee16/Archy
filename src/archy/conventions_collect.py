@@ -3,7 +3,7 @@
 archy:owns        censused_modules
 archy:mirrored-by _ModuleFacts -> archy.conventions, archy.conventions_census,
                   archy.conventions_docs, archy.conventions_families,
-                  archy.conventions_gates, _assign_targets -> archy.conventions_census,
+                  _assign_targets -> archy.conventions_census,
                   archy.conventions_families
 """
 
@@ -16,7 +16,9 @@ from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 
 from archy.conventions_exports import Exports, read_exports
-from archy.conventions_models import UnparsedModule
+from archy.conventions_gates import _function_exits
+from archy.conventions_models import Gate, UnparsedModule
+from archy.conventions_shadows import Shadows, local_shadows
 from archy.graph_models import Module
 from archy.graph_parse import unread_parse
 from archy.graph_reexports import _build_reexports
@@ -74,6 +76,9 @@ class _ModuleFacts:
         # Whether this module is a package's `__init__.py`. Only those can
         # re-export, so only those contribute to the re-export map.
         self.is_package = False
+        # Read from inside the functions, whose bodies are dropped afterwards.
+        self.exits: list[Gate] = []
+        self.shadows: Shadows = {}
 
     def whole_exports(self) -> frozenset[str] | None:
         """`__all__` only when it was read in full, so absence from it means something."""
@@ -95,7 +100,26 @@ def _collect(tree: ast.Module, qualname: str, *, is_package: bool = False) -> _M
         reexports = _redundant_alias_reexports(tree)
         if reexports:
             facts.exports = frozenset(reexports)
+    _read_function_bodies(facts)
     return facts
+
+
+def _read_function_bodies(facts: _ModuleFacts) -> None:
+    """Take what the censuses need from inside functions, then drop the bodies.
+
+    They are most of each tree, and keeping every module's alive made
+    `conventions` peak at over 1 GB on a large project (#1986). Nothing after
+    this may read the body of a function.
+    """
+    facts.exits = [
+        site for fn in facts.all_functions for site in _function_exits(facts.qualname, fn)
+    ]
+    # Nothing local shadows at module scope.
+    top = set(facts.classes)
+    nested = (cls for cls in facts.all_classes if cls not in top)
+    facts.shadows = local_shadows(facts.body, nested)
+    for fn in facts.all_functions:
+        fn.body = []
 
 
 def _collect_definitions(tree: ast.Module, facts: _ModuleFacts) -> None:
