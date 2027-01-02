@@ -49,7 +49,6 @@ from archy.contracts import (
 from archy.forbid_handoff import no_verdict
 from archy.graph import build_graph
 from archy.graph_discovery import unmatched_excludes
-from archy.graph_models import LayerConfigError
 from archy.layers_check import (
     compute_coverage,
     count_excluded_type_checking,
@@ -124,7 +123,7 @@ def check(
     tool has nested contracts under `archy_check(contracts=True)` since v0.41;
     this is the same capability on the command line, where it was missing.
     """
-    config_path, config = _check_config_for(fmt, path, config_path)
+    config_path, config = _check_config(path, config_path)
     run = _check_scan(path, config_path, config, with_contracts, contracts_config)
 
     if fmt == "json":
@@ -135,17 +134,6 @@ def check(
         _echo_check_text(run, show_unlayered=show_unlayered)
     if _check_fails(run):
         sys.exit(1)
-
-
-def _check_config_for(fmt: str, path: Path, config_path: Path | None) -> tuple[Path, LayerConfig]:
-    """`_check_config`, with a refusal made inert for the format that a runner reads."""
-    try:
-        return _check_config(path, config_path)
-    except LayerConfigError as exc:
-        if fmt != "github":
-            raise
-        # The message can quote the config, which the runner would read.
-        raise LayerConfigError(inert_text(str(exc))) from exc
 
 
 def _echo_check_github(run: _CheckRun, path: Path, *, show_unlayered: bool) -> None:

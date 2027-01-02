@@ -31,7 +31,12 @@ from archy.graph_models import LayerConfigError, QualnameCollisionError, ScanToo
 from archy.scan_config import (
     scan_args,
 )
-from archy.state_paths import UnsafeStatePathError, is_unusable_path, unusable_path_message
+from archy.state_paths import (
+    UnsafeStatePathError,
+    inert_text,
+    is_unusable_path,
+    unusable_path_message,
+)
 
 
 class Refusal(click.ClickException):
@@ -43,6 +48,10 @@ class Refusal(click.ClickException):
     """
 
     exit_code = 2
+
+    def __init__(self, message: str) -> None:
+        # It can quote the analysed project, and a CI runner reads some lines as commands.
+        super().__init__(inert_text(message))
 
 
 @contextmanager

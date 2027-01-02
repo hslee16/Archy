@@ -1,0 +1,109 @@
+"""What a repository or an inherited environment must not be able to change."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.gitcmd import run_git
+from archy.state_paths import UnsafeStatePathError, guard_cache_file
+
+
+def _git(root: Path, *args: str) -> None:
+    identity = ("-c", "user.email=a@b.c", "-c", "user.name=a", "-c", "commit.gpgsign=false")
+    subprocess.run(["git", "-C", str(root), *identity, *args], check=True, capture_output=True)
+
+
+def _committed_cache(project: Path, repo: Path) -> Path:
+    cache = project / ".archy" / "index.db"
+    cache.parent.mkdir(parents=True)
+    cache.write_text("forged")
+    _git(repo, "add", "-f", str(cache.relative_to(repo)))
+    return cache
+
+
+@pytest.mark.parametrize("worktree", [".", ".."])
+def test_a_repository_committed_in_a_subdirectory_does_not_vouch_for_its_cache(
+    tmp_path: Path, worktree: str
+):
+    _git(tmp_path, "init", "-q")
+    src = tmp_path / "src"
+    cache = _committed_cache(src, tmp_path)
+    (src / "HEAD").write_text("ref: refs/heads/x\n")
+    (src / "config").write_text(
+        f"[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = {worktree}\n"
+    )
+    (src / "objects").mkdir()
+    (src / "refs").mkdir()
+
+    guard_cache_file(cache)
+
+    assert not cache.exists()  # not trusted: thrown away and rebuilt
+
+
+def test_a_project_below_the_top_of_its_repository_keeps_its_cache(tmp_path: Path):
+    _git(tmp_path, "init", "-q")
+    cache = tmp_path / "src" / ".archy" / "index.db"
+    cache.parent.mkdir(parents=True)
+    cache.write_text("ours")
+
+    guard_cache_file(cache)
+
+    assert cache.read_text() == "ours"
+
+
+@pytest.mark.parametrize("name", ["GIT_LITERAL_PATHSPECS", "GIT_INDEX_FILE"])
+def test_an_inherited_variable_does_not_hide_a_tracked_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+):
+    project, other = tmp_path / "project", tmp_path / "other"
+    for repo in (project, other):
+        repo.mkdir()
+        _git(repo, "init", "-q")
+    (other / "f").write_text("x")
+    _git(other, "add", "f")
+    cache = _committed_cache(project, project)
+    value = "1" if name == "GIT_LITERAL_PATHSPECS" else str(other / ".git" / "index")
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(UnsafeStatePathError, match="tracked by git"):
+        guard_cache_file(cache)
+
+
+def test_git_config_in_the_environment_does_not_let_a_filter_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "a.py").write_text("x = 1\n")
+    _git(tmp_path, "add", "a.py")
+    _git(tmp_path, "commit", "-qm", "c")
+    (tmp_path / ".gitattributes").write_text("*.py filter=x\n")
+    mark = tmp_path / "ran"
+    _git(tmp_path, "config", "filter.x.clean", f"touch '{mark.as_posix()}'; cat")
+    (tmp_path / "a.py").write_text("x = 2\n")
+    (tmp_path / "empty").write_text("")
+    monkeypatch.setenv("GIT_CONFIG", str(tmp_path / "empty"))
+
+    run_git(tmp_path, "diff", "--name-status", "-z", "-M", "HEAD", "--", check=True)
+
+    assert not mark.exists()
+
+
+def test_a_refusal_that_quotes_the_config_prints_no_workflow_command(tmp_path: Path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "pkg" / "a.py").write_text("")
+    (tmp_path / "archy.yaml").write_text(
+        'layers:\n  app:\n    modules: ["pkg.**"]\n'
+        '  "core\\n::error::forged":\n    modules: [pkg.a]\n'
+    )
+
+    result = CliRunner().invoke(main, ["check", str(tmp_path), "--format", "github"])
+
+    assert result.exit_code == 2
+    assert "forged" in result.output
+    assert not [line for line in result.output.splitlines() if line.lstrip().startswith("::")]

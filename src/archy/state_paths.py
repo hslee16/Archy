@@ -5,12 +5,14 @@ trusted: a link there would send a write somewhere else, and a parse cache that
 came with the checkout would be read back as archy's own work.
 
 archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
-                  guard_state_dir, guard_state_file, guard_state_output,
+                  guard_state_dir, guard_state_file, guard_state_output, inert_text,
                   is_unusable_path, loads_finite, printable, read_saved,
                   reject_forging_strings, unusable_path_message
 archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
                   guard_state_file -> archy.cli_history, archy.history,
-                  archy.mcp_runs_core, is_unusable_path -> archy.cli_app, archy.mcp,
+                  archy.mcp_runs_core, inert_text -> archy.cli_app, archy.cli_check,
+                  archy.cli_history, archy.cli_render_github,
+                  is_unusable_path -> archy.cli_app, archy.mcp,
                   printable -> archy.cli_render_common, archy.trend,
                   read_saved -> archy.diff, archy.dsm_io, archy.history,
                   reject_forging_strings -> archy.diff, archy.dsm_io,
@@ -25,7 +27,7 @@ import math
 from pathlib import Path
 from typing import TypeVar
 
-from archy.gitcmd import GitFailed, run_git
+from archy.gitcmd import GitFailed, git_env, run_git
 from archy.source_files import RefusedFileError, read_capped, read_source
 
 STATE_DIR = ".archy"
@@ -106,6 +108,18 @@ def _forges_output(value: str) -> bool:
 def printable(value: str) -> str:
     """`value` as one inert piece of a text report: escaped when it could forge output."""
     return repr(value).replace("##[", "## [") if _forges_output(value) else value
+
+
+def inert_text(text: str) -> str:
+    """`text` with no line the Actions runner would read as a workflow command.
+
+    Text reports carry layer names, reasons and paths from the analysed project. The
+    runner trims a line before looking for `::`, and reads `##[` anywhere in one.
+    """
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return "\n".join(
+        f"| {line}" if line.lstrip().startswith("::") else line for line in lines
+    ).replace("##[", "## [")
 
 
 def loads_finite(text: str | bytes) -> object:
@@ -238,6 +252,20 @@ def _delete_once(path: Path, files: tuple[Path, ...]) -> None:
     _rebuilt.add(path.resolve())
 
 
+def _git_dir_is_the_work_trees(project: Path) -> bool:
+    """Whether git, asked from `project`, reads the repository whose work tree holds it.
+
+    A repository committed into a directory below that one (`HEAD`, `config`,
+    `objects/`, `refs/`) would answer for the directory with its own empty index.
+    """
+    top = next((d for d in (project, *project.parents) if (d / ".git").exists()), None)
+    if top is None or top == project:
+        return True
+    asked = ("rev-parse", "--absolute-git-dir")
+    here = run_git(project, *asked, check=True).stdout
+    return here == run_git(top, *asked, check=True).stdout
+
+
 def _tracked_by_git(path: Path) -> bool | None:
     """Whether git tracks `path`, a SQLite sidecar of it, or `.archy` itself (a
     submodule), under any letter case.
@@ -245,8 +273,20 @@ def _tracked_by_git(path: Path) -> bool | None:
     None when the project is in a repository and git could not say.
     """
     try:
+        if not _git_dir_is_the_work_trees(path.parent.parent.resolve()):
+            return None
+        env = git_env()
+        # Of another repository when a hook runs this in a submodule or beside it.
+        for name in ("GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+            env.pop(name, None)
         listed = run_git(
-            path.parent.parent, "ls-files", "-z", "--", f":(icase){STATE_DIR}", check=True
+            path.parent.parent,
+            "ls-files",
+            "-z",
+            "--",
+            f":(icase){STATE_DIR}",
+            check=True,
+            env=env,
         ).stdout
     except (OSError, GitFailed):
         project = path.parent.parent.resolve()

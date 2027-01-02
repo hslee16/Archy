@@ -5,7 +5,7 @@ archy runs git inside the repository it analyses, and that repository's own
 those settings are switched off in one place.
 
 archy:owns        TextRun, git_command, git_env, run_git, run_git_text, scratch_index
-archy:mirrored-by git_env -> archy.gitlog, archy.hotspots,
+archy:mirrored-by git_env -> archy.gitlog, archy.hotspots, archy.state_paths,
                   run_git -> archy.gitcheckout, archy.gitcheckout_overlay,
                   archy.state_paths
 """
@@ -57,6 +57,15 @@ _RUNS_FILTERS = frozenset({"archive", "blame", "diff"})
 _REPOSITORY_SCOPES = frozenset({"local", "worktree"})
 
 
+_MISLEADING_ENV = (
+    "GIT_CONFIG",
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+)
+
+
 def git_env() -> dict[str, str]:
     """The environment for `git -C <project>` commands.
 
@@ -69,8 +78,14 @@ def git_env() -> dict[str, str]:
     A partial clone fetches missing objects on demand, over a transport the
     repository chooses. archy makes no connection, so both ways of allowing one
     are closed (the second for a git too old for the first).
+
+    `GIT_CONFIG` redirects `git config`, which lists the programs to switch off,
+    and nothing else, so it would hide them from archy while git ran them. The
+    pathspec variables change what the paths archy passes match.
     """
     env = os.environ.copy()
+    for name in _MISLEADING_ENV:
+        env.pop(name, None)
     env.pop("GIT_DIR", None)
     env.pop("GIT_WORK_TREE", None)
     env["GIT_NO_LAZY_FETCH"] = "1"
