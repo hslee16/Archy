@@ -59,7 +59,8 @@ Before it reads an existing parse cache, archy also runs
 `git -C <project> ... ls-files -z -- :(icase).archy`.
 
 Running the command matrix records every subprocess call: each is
-`git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=...`, `blame -w -p -- <file>`,
+`git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=... [<commit>]`, `config --list -z`
+(hashed in memory to notice a changed setting, never printed), `blame -w -p -- <file>`,
 `diff --name-status -z -M <ref> --`, `ls-files [--cached] --others [--ignored --directory] --exclude-standard -z`,
 `ls-files -v -z`, `ls-files --stage -z`,
 `rev-parse --git-common-dir`, `ls-tree`, `show`, `config` (names of filters and hooks only) or `archive --format=tar <ref>`,

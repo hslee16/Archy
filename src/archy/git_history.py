@@ -6,52 +6,54 @@ archy:mirrored-by history_log -> archy.coupling, archy.gitlog
 
 from __future__ import annotations
 
+import hashlib
 import os
 from functools import lru_cache
 from pathlib import Path
 
 from archy.gitcmd import GitFailed, run_git_text
 
-# What decides, beside the HEAD commit, which history a log of it reads.
-_HISTORY_FILES = (
-    "config",
-    "shallow",
-    "info/grafts",
-    "packed-refs",
-    "refs/replace",
-    "reftable/tables.list",
-)
+# In the common git directory, and in the work tree: what can change a log of
+# one commit, apart from that commit and git's configuration.
+_GIT_FILES = ("shallow", "info/grafts", "info/attributes", "packed-refs", "refs/replace")
+_REFTABLE = "reftable/tables.list"
+_TREE_FILES = (".gitattributes", ".gitmodules")
 
 
 def history_log(repo_root: Path, args: tuple[str, ...]) -> str:
     """The output of a `git log` over the whole history of HEAD, by `args`.
 
-    Kept in memory until HEAD, or what it leads to, changes: on a large project
-    the server spent seconds reading the same history on every call (#1995).
-    Not for a window: `--since` counts back from now, and a ref can move.
+    Kept in memory until HEAD, or what decides how it is read, changes: on a
+    large project the server spent seconds reading the same history on every
+    call (#1995). Not for a window: `--since` counts back from now, and a ref
+    can move.
+
+    An attributes file below the top of the work tree, or one outside the
+    repository, is not watched; editing one shows after the next commit.
     """
     state = _history_state(repo_root)
     if state is None:
         return run_git_text(repo_root, *args, check=True).stdout
-    text = _kept_log(repo_root, args, state)
-    # HEAD may have moved during the read, which would leave a newer history
-    # kept under the older commit.
-    if _history_state(repo_root) != state:
-        _kept_log.cache_clear()
-    return text
+    return _kept_log(repo_root, args, state)
 
 
 @lru_cache(maxsize=8)
 def _kept_log(repo_root: Path, args: tuple[str, ...], state: tuple[object, ...]) -> str:
-    return run_git_text(repo_root, *args, check=True).stdout
+    # By commit, so a HEAD moving during the read is not kept under another.
+    return run_git_text(repo_root, *args, str(state[0]), check=True).stdout
 
 
 def _history_state(repo_root: Path) -> tuple[object, ...] | None:
-    """The HEAD commit and the stamps of `_HISTORY_FILES`, or None when unknown."""
+    """The HEAD commit, git's configuration and the file stamps, or None when unknown."""
     try:
         found = run_git_text(repo_root, "rev-parse", "--git-common-dir", "HEAD", check=True)
         common, head = found.stdout.splitlines()
-        return (head, *(_stamp(repo_root / common / name) for name in _HISTORY_FILES))
+        # Every file it comes from, includes and the environment among them.
+        config = run_git_text(repo_root, "config", "--list", "-z", check=True).stdout
+        watched = [repo_root / common / name for name in (*_GIT_FILES, _REFTABLE)]
+        watched += [repo_root / name for name in _TREE_FILES]
+        digest = hashlib.sha256(config.encode("utf-8", "surrogateescape")).hexdigest()
+        return (head, digest, *(_stamp(path) for path in watched))
     except (GitFailed, ValueError, OSError):
         return None
 

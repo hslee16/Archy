@@ -91,7 +91,7 @@ GIT_DIFF_ARGS = frozenset(
 # Lists the filter and hook keys the repository configures, without reading their
 # command values, so each can be switched off.
 GIT_CONFIG_ARGS = frozenset(
-    {"--show-scope", "--name-only", "-z", "--get-regexp", r"^(filter|hook)\."}
+    {"--show-scope", "--name-only", "-z", "--get-regexp", r"^(filter|hook)\.", "--list"}
 )
 # Only on the subcommands that convert file contents: empties the lfs filter, so the
 # repository's config cannot name a command for it.
@@ -638,7 +638,7 @@ def _is_read_only_log_arg(arg: str) -> bool:
     if arg.startswith("-"):
         flags = GIT_LOG_ARGS | {"--root", "--no-ext-diff", "--no-textconv"}
         return arg in flags or arg.startswith("--since=")
-    return ".." in arg
+    return ".." in arg or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", arg) is not None
 
 
 @pytest.mark.parametrize("arg", ["--output=../x", "--output=a..b", "-o..", "-c"])

@@ -101,7 +101,7 @@ def test_a_window_is_read_each_time(repo: Path, logs: list):
     assert len(logs) == 2
 
 
-def test_a_head_moving_during_the_read_is_not_kept(repo: Path, monkeypatch: pytest.MonkeyPatch):
+def test_the_log_is_of_the_commit_it_is_kept_under(repo: Path, monkeypatch: pytest.MonkeyPatch):
     real = git_history._history_state
 
     def then_commit(root: Path):
@@ -111,11 +111,28 @@ def test_a_head_moving_during_the_read_is_not_kept(repo: Path, monkeypatch: pyte
         return state
 
     monkeypatch.setattr(git_history, "_history_state", then_commit)
-    assert _count(repo) == 3
-
-    _git(repo, "checkout", "-q", "HEAD~1")  # back to the commit the read began at
 
     assert _count(repo) == 2
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["included config", ".gitattributes", ".gitmodules", ".git/info/attributes"],
+)
+def test_a_change_to_how_history_is_read_reads_it_again(repo: Path, logs: list, change: str):
+    extra = repo / ".git" / "extra"
+    extra.write_text("")
+    _git(repo, "config", "include.path", "extra")
+    assert _count(repo) == 2
+    assert len(logs) == 1
+
+    if change == "included config":
+        extra.write_text("[diff]\n\trenameLimit = 1\n")
+    else:
+        (repo / change).write_text("# changed\n")
+
+    assert _count(repo) == 2
+    assert len(logs) == 2
 
 
 def test_a_repository_with_no_commits_still_says_so(tmp_path: Path):
