@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -196,6 +197,39 @@ def test_a_tracked_cache_of_another_folder_does_not_refuse_this_one(tmp_path: Pa
     cache = tmp_path / "mine" / ".archy" / "index.db"
     cache.parent.mkdir(parents=True)
     cache.write_text("ours")
+
+    guard_cache_file(cache)
+
+    assert cache.read_text() == "ours"
+
+
+@pytest.mark.parametrize("spelled", [".ar\u200cchy/index.db", ".archy\ufeff/ind\u200cex.db"])
+def test_characters_a_filesystem_ignores_do_not_hide_a_tracked_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spelled: str
+):
+    """HFS+ opens these as `.archy/index.db`; `samefile` stands in for it here."""
+    _git(tmp_path, "init", "-q")
+    entry = tmp_path / spelled
+    entry.parent.mkdir()
+    entry.write_text("forged")
+    _git(tmp_path, "add", "-f", spelled)
+    cache = tmp_path / ".archy" / "index.db"
+    cache.parent.mkdir(exist_ok=True)
+    cache.write_text("forged")
+    monkeypatch.setattr(os.path, "samefile", lambda one, other: True)
+
+    with pytest.raises(UnsafeStatePathError, match="tracked by git"):
+        guard_cache_file(cache)
+
+
+def test_a_tracked_link_to_the_state_folder_does_not_refuse_its_cache(tmp_path: Path):
+    _git(tmp_path, "init", "-q")
+    cache = tmp_path / ".archy" / "index.db"
+    cache.parent.mkdir()
+    cache.write_text("ours")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / ".archy").symlink_to("../.archy")
+    _git(tmp_path, "add", "-f", "sub/.archy")
 
     guard_cache_file(cache)
 

@@ -115,8 +115,6 @@ GIT_GLOBAL_ARGS = [
 ]
 GIT_LS_FILES_ARGS = frozenset(
     {
-        ":(glob,icase)**/.archy",
-        ":(glob,icase)**/.archy/**",
         "--cached",
         "--others",
         "--stage",

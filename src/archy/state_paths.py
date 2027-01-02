@@ -258,21 +258,30 @@ def _delete_once(path: Path, files: tuple[Path, ...]) -> None:
     _rebuilt.add(path.resolve())
 
 
-# Every `.archy` git tracks, wherever it is: a submodule of that name, or a file in it.
-_TRACKED_STATE = (f":(glob,icase)**/{STATE_DIR}", f":(glob,icase)**/{STATE_DIR}/**")
+# Characters an HFS+ volume leaves out when it compares two names.
+_IGNORABLE = dict.fromkeys(
+    (*range(0x200C, 0x2010), *range(0x202A, 0x202F), *range(0x206A, 0x2070), 0xFEFF)
+)
 
 
-def _listed(top: Path) -> list[bytes] | None:
-    """The `.archy` entries git tracks in the work tree at `top`, or None when it cannot say."""
+def _folded(name: str) -> str:
+    return name.translate(_IGNORABLE).casefold()
+
+
+def _listed(top: Path) -> list[str] | None:
+    """Every path git tracks in the work tree at `top`, or None when it cannot say.
+
+    All of them: no pathspec matches every spelling a filesystem opens as `.archy`.
+    """
     env = git_env()
     # Of another repository when a hook runs this in a submodule or beside it.
     for name in ("GIT_INDEX_FILE", "GIT_COMMON_DIR"):
         env.pop(name, None)
     try:
-        listed = run_git(top, "ls-files", "-z", "--", *_TRACKED_STATE, check=True, env=env)
+        listed = run_git(top, "ls-files", "-z", "--", check=True, env=env)
     except (OSError, GitFailed):
         return None
-    return listed.stdout.split(b"\0")
+    return os.fsdecode(listed.stdout).split("\0")
 
 
 def _is_this_cache(top: Path, entry: str, cache: Path) -> bool:
@@ -283,15 +292,14 @@ def _is_this_cache(top: Path, entry: str, cache: Path) -> bool:
     folder under a spelling git never listed.
     """
     parts = entry.split("/")
-    names = {(cache.name + suffix).casefold() for suffix in ("", *_SQLITE_SIDECARS)}
-    if parts[-1].casefold() != STATE_DIR:
-        if parts[-1].casefold() not in names:
-            return False
+    if _folded(parts[-1]) in {_folded(cache.name + suffix) for suffix in ("", *_SQLITE_SIDECARS)}:
         parts = parts[:-1]
-    if parts[-1:] == [] or parts[-1].casefold() != STATE_DIR:
+    if not parts or _folded(parts[-1]) != STATE_DIR:
         return False
+    folder = top.joinpath(*parts)
     try:
-        return os.path.samefile(top.joinpath(*parts), cache.parent)
+        # A link is judged where it is used, by `guard_state_file`.
+        return not folder.is_symlink() and os.path.samefile(folder, cache.parent)
     except OSError:
         return False
 
@@ -312,4 +320,4 @@ def _tracked_by_git(path: Path) -> bool | None:
     listed = _listed(top)
     if listed is None:
         return None
-    return any(_is_this_cache(top, os.fsdecode(entry), path) for entry in listed if entry)
+    return any(_is_this_cache(top, entry, path) for entry in listed if entry)
