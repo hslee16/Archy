@@ -82,4 +82,6 @@ jobs:
       # way macOS does, so no Linux job runs them (#1626, #2003).
       - name: macOS file-name tests
         if: runner.os == 'macOS'
-        run: uv run pytest -rs tests/test_nfd_names.py tests/test_git_root_case.py
+        run: >-
+          uv run pytest -rs tests/test_nfd_names.py tests/test_git_root_case.py
+          tests/test_untrusted_environment.py

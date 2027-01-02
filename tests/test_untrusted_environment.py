@@ -111,6 +111,7 @@ def test_a_refusal_that_quotes_the_config_prints_no_workflow_command(tmp_path: P
 
 
 def test_a_cache_committed_under_another_letter_case_is_refused(tmp_path: Path):
+    """Refused where the filesystem opens `sub/` as `SUB/`; elsewhere it is another file."""
     _git(tmp_path, "init", "-q")
     (tmp_path / "SUB").mkdir()
     cache = tmp_path / "SUB" / ".archy" / "index.db"
@@ -124,8 +125,12 @@ def test_a_cache_committed_under_another_letter_case_is_refused(tmp_path: Path):
     ).stdout.strip()
     _git(tmp_path, "update-index", "--add", "--cacheinfo", f"100644,{blob},sub/.archy/index.db")
 
-    with pytest.raises(UnsafeStatePathError, match="tracked by git"):
+    if (tmp_path / "sub").exists():
+        with pytest.raises(UnsafeStatePathError, match="tracked by git"):
+            guard_cache_file(cache)
+    else:
         guard_cache_file(cache)
+        assert cache.read_text() == "forged"
 
 
 @pytest.mark.parametrize("name", ["\x1b[m::add-mask::K", "a\x1b[0m\n\x1b[m::error::x"])
